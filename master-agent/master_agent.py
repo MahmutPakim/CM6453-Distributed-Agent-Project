@@ -48,11 +48,21 @@ def _get_setting(config: Any, name: str, default: Any = None) -> Any:
 class MasterAgent:
     """Gereksinimi alır, alt görevlere böler ve hedef ajanlara yönlendirir."""
 
-    def __init__(self, llm_client: Any, db: DatabaseInterface, config: Any) -> None:
-        """Bağımlılıklar dışarıdan enjekte edilir (testte sahte nesne verilebilir)."""
+    def __init__(
+        self,
+        llm_client: Any,
+        db: DatabaseInterface,
+        config: Any,
+        agent_conn: Any = None,
+    ) -> None:
+        """Bağımlılıklar dışarıdan enjekte edilir (testte sahte nesne verilebilir).
+
+        `agent_conn` (opsiyonel): `agents` tablosunu içeren SQLite bağlantısı. Verilirse
+        ajan seçimi bu tablodaki ölçülmüş model skorlarıyla yapılır (S2-04)."""
         self.llm = llm_client
         self.db = db
         self.config = config
+        self.agent_conn = agent_conn
         self.state = "idle"  # idle | planning | dispatching | done | error
 
     @property
@@ -126,7 +136,7 @@ class MasterAgent:
         """
         self._set_state("dispatching")
         try:
-            routes = _dispatch(tasks)
+            routes = _dispatch(tasks, config=self.config, conn=self.agent_conn)
         except Exception as exc:
             logger.error("Gönderim başarısız: %s", exc)
             self._set_state("error")

@@ -29,3 +29,20 @@ def test_break_down_ve_dispatch_baglandi():
     assert len(routes) == 4
     assert all(r["send_status"] == "sent" for r in routes)
     assert agent.state == "done"
+
+def test_dispatch_db_skorlarina_gore_ajan_secer():
+    import sqlite3
+    from pathlib import Path
+
+    schema = Path(__file__).resolve().parents[1] / "worker-agents" / "database-agent" / "db" / "schema.sql"
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(schema.read_text(encoding="utf-8"))
+    conn.executemany(
+        "INSERT INTO agents (agent_name, category, status, coding_score, reasoning_score, context_score) "
+        "VALUES (?, ?, 'online', ?, 60, 60)",
+        [("be-zayif", "backend", 50), ("be-guclu", "backend", 95)],
+    )
+    agent = MasterAgent(SahteLLM(), SahteDB(), {}, agent_conn=conn)
+    routes = agent.dispatch([{"category": "backend", "title": "API", "description": "x"}])
+    assert routes[0]["target_agent"] == "be-guclu"
+    assert agent.state == "done"

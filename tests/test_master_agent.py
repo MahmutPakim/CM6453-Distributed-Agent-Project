@@ -108,8 +108,6 @@ def test_categories():
     assert len(CATEGORIES) == 4
 
 
-def test_break_down_and_dispatch_not_implemented(agent):
-    with pytest.raises(NotImplementedError):
-        agent.break_down("Online kütüphane sistemi geliştir")
-    with pytest.raises(NotImplementedError):
-        agent.dispatch([])
+def test_dispatch_artik_not_implemented_firlatmaz(agent):
+    assert agent.dispatch([]) == []
+    assert agent.state == "done"
