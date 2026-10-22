@@ -51,6 +51,35 @@ class SelectionResult:
             return default
 
 
+def profile_from_row(row: Any) -> dict:
+    """DB `agents` satırını (coding_score vb.) seçicinin beklediği profile çevirir.
+
+    Ölçülmemiş (NULL) skorlar None kalır; `select_agent` bu ajanı eler.
+    """
+    row = dict(row)
+    return {
+        "agent_id": row.get("agent_name"),
+        "category": row.get("category"),
+        "status": row.get("status"),
+        "model_name": row.get("model_name"),
+        "skills": {
+            "coding": row.get("coding_score"),
+            "reasoning": row.get("reasoning_score"),
+            "context": row.get("context_score"),
+        },
+    }
+
+
+def load_agents_from_db(conn: Any) -> list[dict]:
+    """S2-01'in `agents` tablosundaki ölçülmüş model skorlarını profil listesi olarak okur."""
+    cur = conn.execute(
+        "SELECT agent_name, category, status, model_name, coding_score, "
+        "reasoning_score, context_score FROM agents ORDER BY id"
+    )
+    cols = [c[0] for c in cur.description]
+    return [profile_from_row(dict(zip(cols, r))) for r in cur.fetchall()]
+
+
 def score(profile: dict, needs: dict) -> float:
     """Ajanın yetenekleri, görevin ihtiyaçlarına ne kadar uyuyor? (geriye dönük uyumluluk)"""
     toplam = sum(needs.values())

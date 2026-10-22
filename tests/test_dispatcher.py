@@ -72,3 +72,50 @@ def test_dispatch_uygun_ajan_yoksa_failed_ve_db_yazilir():
     assert "uygun" in row[1]
 
     conn.close()
+
+# --- S2-04: DB'deki ölçülmüş skorlarla seçim ---
+
+import sqlite3
+from pathlib import Path
+
+from agent_selector import load_agents_from_db
+
+SCHEMA = Path(__file__).resolve().parents[1] / "worker-agents" / "database-agent" / "db" / "schema.sql"
+
+
+def _db(rows):
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(SCHEMA.read_text(encoding="utf-8"))
+    conn.executemany(
+        "INSERT INTO agents (agent_name, category, status, coding_score, reasoning_score, context_score) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+    return conn
+
+
+def test_db_skorlari_profile_cevrilir():
+    conn = _db([("be-1", "backend", "online", 90, 70, 60)])
+    assert load_agents_from_db(conn) == [{
+        "agent_id": "be-1", "category": "backend", "status": "online", "model_name": None,
+        "skills": {"coding": 90, "reasoning": 70, "context": 60},
+    }]
+
+
+def test_dispatch_db_skoruna_gore_en_iyi_ajani_secer():
+    conn = _db([
+        ("be-zayif", "backend", "online", 60, 60, 60),
+        ("be-guclu", "backend", "online", 95, 70, 70),
+    ])
+    routes = dispatch([{"category": "backend", "title": "API", "description": "x", "task_type": "coding"}], conn=conn)
+    assert routes[0]["target_agent"] == "be-guclu"
+
+
+def test_dispatch_db_offline_ve_olculmemis_ajan_elenir():
+    conn = _db([
+        ("be-offline", "backend", "offline", 99, 99, 99),
+        ("be-olculmemis", "backend", "online", None, None, None),
+    ])
+    routes = dispatch([{"category": "backend", "title": "API", "description": "x"}], conn=conn)
+    assert routes[0]["target_agent"] is None
+    assert routes[0]["send_status"] == "failed"

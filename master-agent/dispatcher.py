@@ -5,7 +5,7 @@ from pathlib import Path
 # shared/ klasörünü import edebilmek için repo kökünü yola ekle
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from shared.models import Task  # noqa: E402
-from agent_selector import select_agent  # noqa: E402
+from agent_selector import load_agents_from_db, select_agent  # noqa: E402
 
 
 def mock_send(target_agent, payload):
@@ -22,10 +22,15 @@ def build_payload(task):
     }
 
 
-def dispatch(tasks, send=mock_send, agents=None, config=None):
+def dispatch(tasks, send=mock_send, agents=None, config=None, conn=None):
     """break_down() çıktısını alır, her alt görevi yetenek puanına göre
     hedef ajana eşler, payload hazırlar, gönderir. Her görev için bir
-    yönlendirme kaydı döndürür."""
+    yönlendirme kaydı döndürür.
+
+    Ajan profilleri sırasıyla `agents` parametresinden, yoksa `conn` ile
+    DB'deki ölçülmüş skorlardan (S2-01) okunur; ikisi de yoksa örnek profiller kullanılır."""
+    if agents is None and conn is not None:
+        agents = load_agents_from_db(conn)
     routes = []
     for t in tasks:
         category = t["category"]

@@ -162,6 +162,9 @@ print(result.score)     # 90.0
 print(result.reason)    # 'Ajan A seçildi (skor: 90.0, görev tipi: coding, kategori: backend).'
 ```
 
+### Ölçülmüş skorları DB'den kullanma
+`load_agents_from_db(conn)` S2-01'in `agents` tablosundaki `coding_score` / `reasoning_score` / `context_score` değerlerini seçicinin profil formatına çevirir. `dispatch(tasks, conn=conn)` ajanları otomatik olarak bu şekilde yükler (`agents` verilirse o öncelikli). Skoru ölçülmemiş (NULL) veya `online` olmayan ajanlar elenir.
+
 ### Girdi / Çıktı
 - **Girdi:**
   - `category` (str): `"frontend"`, `"backend"`, `"database"`, `"testing"`
@@ -184,3 +187,11 @@ print(result.reason)    # 'Ajan A seçildi (skor: 90.0, görev tipi: coding, kat
 ```bash
 pytest tests/test_agent_selector.py tests/test_dispatcher.py -v
 ```
+
+### Agent status monitoring (S2-06)
+- `agent_status.py`: checks whether each worker agent is reachable and writes the result to `agents.status` (`online` / `offline` / `busy`).
+- `check_agent(base_url)`: sends a GET request to `/heartbeat`; a 200 response means `online`, no response or an error means `offline`.
+- `refresh_all(conn, urls)`: checks all agents and updates the database.
+- `mark_busy` / `mark_online`: set the status while a task is being processed.
+- The `/heartbeat` endpoint name is an assumption and will be aligned with S2-08.
+- Test: `python -m pytest tests/test_agent_status.py -v` (fake HTTP responses and in-memory SQLite, no real agent needed).
