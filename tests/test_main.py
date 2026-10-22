@@ -306,7 +306,7 @@ def test_gercek_ollama_baglantisi_ve_parcalama(sahte_db_detayli):
             # Ya da OllamaClient'ın yazılmasını bekleriz.
             pytest.skip("OllamaClient henüz yazılmadı.")
 
-        config = {"model": "qwen2.5-coder:7b"} # Proje gereği önerilen model
+        config = {"model": "qwen3.5:4b"} # Proje gereği önerilen model
         agent = MasterAgent(llm_client=llm, db=sahte_db_detayli, config=config)
 
     except (ImportError, TypeError) as e:

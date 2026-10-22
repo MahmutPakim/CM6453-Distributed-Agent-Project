@@ -35,7 +35,7 @@ python -m pytest tests/
 ### 2. Gerçek Ollama Entegrasyon Testlerini Çalıştırma
 Sistemin sahada Ollama modeli ile gerçekten konuşup görevi düzgün json formatına bölebildiğini denetlemek için özel bir `--run-integration` bayrağı tanımlanmıştır. 
 
-*Not: Arka planda Ollama'nın çalıştığından (`ollama run qwen2.5-coder:7b`) emin olun.*
+*Not: Arka planda Ollama'nın çalıştığından (`ollama run qwen3.5:4b`) emin olun.*
 
 ```bash
 python -m pytest tests/ --run-integration

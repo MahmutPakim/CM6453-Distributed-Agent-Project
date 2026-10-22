@@ -58,6 +58,7 @@ def build_agent(use_mock: bool) -> master_agent.MasterAgent:
             model=shared_config.MASTER_MODEL,
             base_url=shared_config.OLLAMA_HOST,
             timeout=shared_config.OLLAMA_TIMEOUT,
+            think=getattr(shared_config, "OLLAMA_THINK", False),
         )
     # Gerçek DB (S1-08) henüz yok: her iki modda da bellek içi DB kullanılır.
     return master_agent.MasterAgent(llm_client=llm, db=InMemoryDB(), config=shared_config)

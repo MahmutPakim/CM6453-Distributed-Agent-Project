@@ -5,10 +5,11 @@ Responsible: ...
 
 # Ollama settings
 OLLAMA_HOST = "http://localhost:11434"
-DEFAULT_MODEL = "llama3.2"
+DEFAULT_MODEL = "qwen3.5:4b"
 
 # Master Agent settings (S1-05)
-MASTER_MODEL = "qwen2.5-coder:3b"  # 7b alternatifi: "qwen2.5-coder:7b"
+MASTER_MODEL = "qwen3.5:4b"
+OLLAMA_THINK = False  # düşünme modu kapalı
 OLLAMA_TIMEOUT = 120  # seconds, LLM isteği zaman aşımı
 MIN_REQUIREMENT_LENGTH = 10  # karakter, temizlenmiş gereksinim için alt sınır
 

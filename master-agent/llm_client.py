@@ -6,8 +6,9 @@ class LLMError(Exception):
 
 
 class OllamaClient:
-    def __init__(self, model, base_url="http://localhost:11434", timeout=120):
+    def __init__(self, model, base_url="http://localhost:11434", timeout=120, think=False):
         self.model = model
+        self.think = think
         self.base_url = base_url
         self.timeout = timeout
 
@@ -26,6 +27,7 @@ class OllamaClient:
                     "model": self.model,
                     "prompt": prompt,
                     "stream": False,
+                    "think": self.think,
                     "format": "json",
                 },
                 timeout=self.timeout,
