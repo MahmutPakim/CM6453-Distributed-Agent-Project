@@ -30,6 +30,10 @@ from pathlib import Path as _Path
 
 DB_PATH = _Path(__file__).resolve().parent.parent / "worker-agents" / "database-agent" / "db" / "agents.db"
 
+# Paylaşılan proje deposu (S3-06): ajanların ürettiği kod her gereksinim için
+# PROJECTS_DIR/<requirement_id>/ altına yazılır ve git commit'i olarak saklanır.
+PROJECTS_DIR = _Path(__file__).resolve().parent.parent / "projects"
+
 # Worker agent adresleri (S2-05 / S2-08)
 # Anahtar = agents tablosundaki agent_name, değer = ajanın agent_server.py adresi.
 # Tek bilgisayarda demo için localhost; ekipte her ajan kendi bilgisayarında

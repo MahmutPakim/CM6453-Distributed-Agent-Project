@@ -201,3 +201,14 @@ pytest tests/test_agent_selector.py tests/test_dispatcher.py -v
 - Çalıştırma: `python master-agent/main.py --mock --dispatch http "gereksinim"`
 - Ayrıntılı anlatım ve demo adımları: [`docs/sprint-2-implementation.md`](../docs/sprint-2-implementation.md)
 - Test: `pytest tests/test_distribution.py tests/test_agent_client.py -v`
+
+## Paylaşılan Proje Deposu (S3-06)
+Ajanlar diski paylaşmadığı için ürettikleri kod `TASK_RESULT.files` (`{"backend/app.py": "kod"}`) içinde gelir; `project_repo.py` bunu ortak klasöre yazar.
+- Klasör: `shared/config.py` → `PROJECTS_DIR` (`projects/<requirement_id>/` altında `database/`, `backend/`, `frontend/`, `tests/`). `projects/` ana reponun `.gitignore` dosyasında.
+- `init_project(requirement_id, requirement_text)`: klasörü kurar ve `git init` yapar (ilk commit atılmaz). Aynı numaralı klasör başka bir gereksinime aitse (ör. `--fresh` sonrası) `<id>-eski-<tarih>` adıyla kenara taşınır.
+- `save_task_files(requirement_id, agent_name, category, files, title, task_id)`: dosyaları yazar, yazarı ajan (`agent_esra <agent_esra@cm6453.local>`), committer'ı Master olan bir commit atar; `{"paths", "commit", "warning"}` döner.
+  - Her ajan yalnızca kendi klasörüne yazabilir (testing → `tests/`); `..`, mutlak yol ve `.git` reddedilir. Bir yol bile hatalıysa hiçbir dosya yazılmaz.
+  - Aynı projeye aynı anda gelen sonuçlar sırayla commit'lenir. Git kurulu değilse dosyalar yine yazılır, yalnızca commit atlanır.
+- `project_summary(requirement_id)`: dosya listesi ve `git log` (panel / demo için).
+- Bağlantı noktası: S3-05'in `ControlCenter._record_result()` içinde, sonucu `done` olan görevin dosyaları burada yazılacak.
+- Test: `pytest tests/test_project_repo.py -v` (Ollama gerekmez, geçici klasör kullanır)

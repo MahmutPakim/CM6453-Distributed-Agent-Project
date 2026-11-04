@@ -219,5 +219,5 @@ __marimo__/
 *.db
 .DS_Store
 
-# Backend/agent outputs from manual CLI runs (S3-02)
-projects/manual/
+# Generated projects: agent outputs (S3-06) and manual CLI runs (S3-02)
+projects/
