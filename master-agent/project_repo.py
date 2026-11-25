@@ -34,12 +34,22 @@ from shared import config  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
-# Görev kategorisi -> proje içindeki klasör
+# Görev kategorisi -> proje içindeki klasör (S4-02 integration dahil)
 CATEGORY_DIRS = {
     "database": "database",
     "backend": "backend",
     "frontend": "frontend",
-    "testing": "tests",
+    "testing": "testing",
+    "integration": "integration",
+}
+
+# testing ajanı hem testing/ (güncel standart) hem tests/ (geriye dönük) altına yazabilir
+ALLOWED_CATEGORY_DIRS = {
+    "database": ("database",),
+    "backend": ("backend",),
+    "frontend": ("frontend",),
+    "testing": ("testing", "tests"),
+    "integration": ("integration",),
 }
 
 # Commit'i atan (committer) Master; yazar (author) sonucu üreten ajandır.
@@ -165,8 +175,9 @@ def _safe_relpath(raw: str, category: str) -> PurePosixPath:
         raise ProjectRepoError(f"Geçersiz dosya yolu: {raw!r}")
     if any(p.lower() == ".git" for p in parts):
         raise ProjectRepoError(f".git içine yazılamaz: {raw!r}")
-    folder = CATEGORY_DIRS[category]
-    if parts[0] != folder or len(parts) < 2:
+    allowed = ALLOWED_CATEGORY_DIRS[category]
+    if parts[0] not in allowed or len(parts) < 2:
+        folder = CATEGORY_DIRS[category]
         raise ProjectRepoError(
             f"{category} ajanı yalnızca {folder}/ altına yazabilir: {raw!r}")
     return PurePosixPath(*parts)
@@ -212,6 +223,61 @@ def save_task_files(requirement_id, agent_name: str, category: str, files: dict,
     if warning:
         logger.warning("Proje %s (%s): %s", requirement_id, agent, warning)
     return {"path": str(path), "paths": paths, "commit": commit, "warning": warning}
+
+
+def _ensure_git_repo(path: Path, requirement_text: str = "") -> Optional[str]:
+    """Mevcut proje klasöründe .git deposu yoksa başlatır (dosyalara dokunmaz)."""
+    if not (path / ".git").is_dir():
+        if not git_available():
+            return "git bulunamadı; dosyalar yazıldı ama commit atılmadı"
+        try:
+            _git(path, "init", "-q")
+        except (subprocess.SubprocessError, OSError) as exc:
+            logger.warning("git init başarısız (%s): %s", path, exc)
+            return f"git init başarısız: {exc}"
+    text = " ".join(str(requirement_text or "").split())
+    if text and (path / ".git").is_dir():
+        try:
+            (path / ".git" / "description").write_text(text + "\n", encoding="utf-8")
+        except OSError:
+            pass
+    return None
+
+
+def commit_project_files(requirement_id, agent_name: str, category: str,
+                         paths: list, title: str = "", task_id=None,
+                         requirement_text: str = "", base_dir=None) -> dict:
+    """project_writer tarafından zaten diske yazılmış dosyaları yerel git deposunda
+    ajan adına commit'ler (ControlCenter._write_project entegrasyonu).
+
+    Git yoksa veya içerik değişmediyse hata fırlatmaz; commit=None ve warning döner.
+    """
+    path = project_dir(requirement_id, base_dir)
+    agent = str(agent_name or "").strip() or "master"
+    cat = str(category or "").strip() or "project"
+    safe_paths = []
+    for raw in paths or []:
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        rel = PurePosixPath(raw.strip().replace("\\", "/"))
+        if rel.is_absolute() or any(p in ("..", "", ".") for p in rel.parts):
+            continue
+        if any(p.lower() == ".git" for p in rel.parts):
+            continue
+        if path.joinpath(*rel.parts).is_file():
+            safe_paths.append(str(rel))
+    if not safe_paths:
+        return {"path": str(path), "paths": [], "commit": None, "warning": "commitlenecek dosya yok"}
+
+    with _lock_for(path):
+        warning = _ensure_git_repo(path, requirement_text)
+        commit = None
+        if warning is None:
+            commit, warning = _commit(path, safe_paths, agent, cat, title, task_id)
+
+    if warning and "değişmedi" not in warning:
+        logger.warning("Proje %s (%s): %s", requirement_id, agent, warning)
+    return {"path": str(path), "paths": safe_paths, "commit": commit, "warning": warning}
 
 
 def _commit(path: Path, paths: list, agent: str, category: str, title: str, task_id):

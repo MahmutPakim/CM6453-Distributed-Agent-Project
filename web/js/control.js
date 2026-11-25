@@ -3,7 +3,7 @@
  * ----------------------------------------------------
  * - Sistem durumu şeridi (ajan sunucuları, Ollama)
  * - Görev ver: gereksinim -> böl -> gerçek ajanlara dağıt (POST /api/run)
- * - Mesaj akışı: TASK_ASSIGN / TASK_ACK / HEARTBEAT olayları (GET /api/events)
+ * - Mesaj akışı: TASK_ASSIGN / TASK_ACK / TASK_RESULT / HEARTBEAT olayları (GET /api/events)
  * - Ajanları aç/kapat, demo'yu sıfırla
  *
  * Sunucu start.py olmadan açıldıysa (managed=false) form devre dışı kalır
@@ -45,6 +45,7 @@ async function loadSystem() {
         document.getElementById("activity-feed").innerHTML = "";
         lastEventId = 0;
         pollEvents();
+        if (window.loadGithubStatus) loadGithubStatus();
     }
     document.getElementById("feed-mode").textContent = managed ? "canlı" : "örnek veri";
 
@@ -84,21 +85,28 @@ function renderSystemStrip(agents) {
             systemInfo.offline ? "Sunucuya ulaşılamıyor" : "Sistem start.py ile başlatılmadı",
             "Proje klasöründe: python3 start.py");
         renderIcons();
+        if (window.renderNetwork) renderNetwork([]);
         return;
     }
     const workers = (agents || window.LAST_AGENTS || []).filter((a) => a.endpoint);
     const up = workers.filter((a) => a.status !== "offline").length;
     const llm = systemInfo.llm || {};
+    const net = systemInfo.network || {};
+    const pool = net.pool || {};
+    const agentChip = net.mode === "team"
+        ? chip(pool.active > 0 ? true : false, "users", `Ekip: ${pool.active || 0} bilgisayar bağlı`)
+        : chip(workers.length > 0 && up === workers.length ? true : (up === 0 ? false : null),
+            "bot", `Ajanlar: ${up}/${workers.length} ayakta`);
     strip.innerHTML = [
         chip(true, "server", "Panel çalışıyor"),
-        chip(workers.length > 0 && up === workers.length ? true : (up === 0 ? false : null),
-            "bot", `Ajanlar: ${up}/${workers.length} ayakta`),
+        agentChip,
         chip(llm.ollama ? true : null, "brain",
             llm.ollama ? `Ollama hazır (${llm.model})` : "Ollama kapalı · sahte LLM kullanılır",
             llm.ollama ? "" : "Gerçek LLM için Ollama'yı açın ve modeli indirin: ollama pull " + (llm.model || "")),
         chip(null, "database", "SQLite"),
     ].join("");
     renderIcons();
+    if (window.renderNetwork) renderNetwork(workers);
 }
 
 // ====== MESAJ AKIŞI ======
@@ -106,6 +114,7 @@ const EVENT_STYLE = {
     assign: { icon: "send", color: "text-blue-400", label: "TASK_ASSIGN" },
     ack: { icon: "check-circle-2", color: "text-emerald-400", label: "TASK_ACK" },
     reject: { icon: "x-circle", color: "text-rose-400", label: "RET" },
+    result: { icon: "package-check", color: "text-violet-400", label: "TASK_RESULT" },
     error: { icon: "alert-triangle", color: "text-rose-400", label: "HATA" },
     status: { icon: "heart-pulse", color: "text-emerald-400", label: "HEARTBEAT" },
     run: { icon: "play", color: "text-purple-400", label: "MASTER" },
@@ -133,7 +142,8 @@ function prependEvents(events) {
         .reverse()
         .map((ev) => {
             const st = EVENT_STYLE[ev.kind] || EVENT_STYLE.system;
-            const color = ev.kind === "status" ? STATUS_COLOR[ev.detail?.status] || st.color : st.color;
+            let color = ev.kind === "status" ? STATUS_COLOR[ev.detail?.status] || st.color : st.color;
+            if (ev.kind === "result" && ev.detail?.status === "failed") color = "text-rose-400";
             const time = new Date(ev.time).toLocaleTimeString("tr-TR");
             return `
             <div class="flex items-start gap-2.5 py-1.5 px-2 rounded-lg hover:bg-surface-700/40 animate-fade-in">
@@ -152,7 +162,7 @@ function prependEvents(events) {
 
 // ====== GÖREV VER ======
 const HOW_IT_WORKS = [
-    ["split", "Böl", "Master Agent gereksinimi frontend, backend, database ve testing görevlerine ayırır; her göreve coding / reasoning / context ağırlığı verir."],
+    ["split", "Böl", "Master Agent gereksinimi frontend, backend, database ve testing görevlerine ayırır ve sona integration adımını ekler; her göreve coding / reasoning / context ağırlığı verir."],
     ["scale", "Seç", "Her görev için o kategorideki müsait ajanlar puanlanır: ajanın ölçülmüş skoru × görevin ağırlığı. En yüksek puanlı ajan seçilir."],
     ["send", "Gönder", "Görev TASK_ASSIGN mesajıyla ajana gider; ajan TASK_ACK ile kabul eder ya da sebebiyle reddeder."],
     ["database", "Kaydet", "Sonuç veritabanına yazılır, ajan meşgul olur. Hepsini sağdaki mesaj akışında ve aşağıdaki ajan kartlarında görürsün."],
@@ -227,6 +237,7 @@ async function runRequirement() {
         setRunEnabled(Boolean(window.SYSTEM_MANAGED));
         pollEvents();
         loadDashboard(true);
+        if (window.refreshProgress) refreshProgress(true);  // yapım kartı hemen görünsün
     }
 }
 
@@ -235,6 +246,7 @@ const CATEGORY_STYLE = {
     backend: { label: "Backend", icon: "server", color: "text-cyan-400" },
     database: { label: "Database", icon: "database", color: "text-emerald-400" },
     testing: { label: "Testing", icon: "test-tubes", color: "text-amber-400" },
+    integration: { label: "Integration", icon: "git-merge", color: "text-rose-400" },
 };
 
 function weightBars(weights) {
@@ -255,14 +267,19 @@ function renderRunResult(result) {
         .map((r) => {
             const cat = CATEGORY_STYLE[r.category] || { label: r.category, icon: "bot", color: "text-gray-400" };
             const sent = r.status === "sent";
-            const agentCell = sent
+            const agentCell = (sent || r.status === "pending")
                 ? `<span class="font-mono text-gray-200">${escapeHtml(r.agent)}</span>
                    <span class="text-[10px] text-gray-500 ml-1">skor ${r.score?.toFixed(1)}</span>`
                 : `<span class="text-gray-500">—</span>`;
-            const statusCell = sent
+            const waiting = r.status === "pending";
+            const statusCell = waiting
+                ? `<span class="inline-flex text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400">Bekliyor</span>`
+                : sent
                 ? `<span class="inline-flex text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">Gönderildi</span>`
                 : `<span class="inline-flex text-[11px] font-medium px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400">Başarısız</span>`;
-            const why = sent
+            const why = waiting
+                ? `<p class="text-[11px] text-amber-300/90 mt-1">\u00d6nce bitmeli: ${escapeHtml((r.waiting_for || []).join(", "))}</p>`
+                : sent
                 ? ""
                 : `<p class="text-[11px] text-rose-300/90 mt-1">${escapeHtml(friendlyError(r.error))}</p>`;
             return `
@@ -280,7 +297,7 @@ function renderRunResult(result) {
     document.getElementById("run-result").innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
             <p class="text-sm"><span class="text-emerald-400 font-semibold">${result.sent} gönderildi</span>
-               ${result.failed ? `· <span class="text-rose-400 font-semibold">${result.failed} başarısız</span>` : ""}
+               ${result.waiting ? `&middot; <span class="text-amber-400 font-semibold">${result.waiting} bekliyor</span> ` : ""}${result.failed ? `· <span class="text-rose-400 font-semibold">${result.failed} başarısız</span>` : ""}
                <span class="text-gray-500 text-xs ml-1">(${llmLabel}, ${(result.duration_ms / 1000).toFixed(1)} sn)</span></p>
             <p class="text-[11px] text-gray-500">C = coding · R = reasoning · X = context ağırlığı</p>
         </div>
@@ -305,6 +322,7 @@ async function resetDemo() {
         await controlFetch("/reset", { method: "POST" });
         renderHowItWorks();
         showRunError("");
+        if (window.refreshProgress) refreshProgress(true);
     } catch (e) {
         showRunError(e.message);
     }

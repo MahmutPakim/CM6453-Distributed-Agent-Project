@@ -38,7 +38,7 @@ Kullanıcı gereksinimini yerel Ollama modeliyle frontend, backend, database ve 
 ### Kurulum
 ```
 pip install -r requirements.txt
-ollama pull qwen2.5-coder:3b
+ollama pull qwen3.5:4b
 ```
 Ollama'nın açık olması gerekir.
 
@@ -48,7 +48,7 @@ from llm_client import OllamaClient
 from task_breakdown import break_down
 from dispatcher import dispatch
 
-llm = OllamaClient(model="qwen2.5-coder:3b")
+llm = OllamaClient(model="qwen3.5:4b")
 tasks = break_down(llm, "Online kütüphane sistemi geliştir")
 routes = dispatch(tasks)
 ```
@@ -88,11 +88,11 @@ python -m pytest tests/test_task_breakdown.py tests/test_dispatcher.py -v
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r master-agent/requirements.txt
-ollama pull qwen2.5-coder:3b        # 7b alternatifi: ollama pull qwen2.5-coder:7b
+ollama pull qwen3.5:4b
 ollama list                         # modelin listede olduğunu doğrula
-ollama run qwen2.5-coder:3b "merhaba"   # (opsiyonel) modelin yanıt verdiğini doğrula
+ollama run qwen3.5:4b --think=false "merhaba"   # (opsiyonel) modelin yanıt verdiğini doğrula
 ```
-Model adı, Ollama adresi, timeout ve minimum gereksinim uzunluğu **yalnızca** `shared/config.py` içinden okunur (`MASTER_MODEL`, `OLLAMA_HOST`, `OLLAMA_TIMEOUT`, `MIN_REQUIREMENT_LENGTH`). 7b'ye geçmek için `MASTER_MODEL` değerini değiştirmek yeterlidir. Config'de `MIN_REQUIREMENT_LENGTH` yoksa `master_agent.py` içindeki tek varsayılan (`DEFAULT_MIN_REQUIREMENT_LENGTH = 10`) kullanılır.
+Model adı, Ollama adresi, timeout ve minimum gereksinim uzunluğu **yalnızca** `shared/config.py` içinden okunur (`MASTER_MODEL`, `OLLAMA_THINK`, `OLLAMA_HOST`, `OLLAMA_TIMEOUT`, `MIN_REQUIREMENT_LENGTH`). Başka bir modele geçmek için `MASTER_MODEL` değerini değiştirmek yeterlidir; `OLLAMA_THINK = False` qwen3.5'in düşünme modunu kapatır. Config'de `MIN_REQUIREMENT_LENGTH` yoksa `master_agent.py` içindeki tek varsayılan (`DEFAULT_MIN_REQUIREMENT_LENGTH = 10`) kullanılır.
 
 ### Çalıştırma
 ```
@@ -202,13 +202,45 @@ pytest tests/test_agent_selector.py tests/test_dispatcher.py -v
 - Ayrıntılı anlatım ve demo adımları: [`docs/sprint-2-implementation.md`](../docs/sprint-2-implementation.md)
 - Test: `pytest tests/test_distribution.py tests/test_agent_client.py -v`
 
+## Master ↔ Agent İletişim Akışı (S3-05)
+
+Ajan görevi bitirince sonucu `TASK_RESULT` mesajıyla Master'a bildirir; Master görevi `done` / `failed` yapar.
+
+```
+Master ──TASK_ASSIGN (POST /task)──▶ Ajan        görev + context (gereksinim, LLM modu)
+Master ◀──────────TASK_ACK────────── Ajan        kabul / ret
+                                     Ajan        rolü çalıştırır (worker-agents/common/task_runner.py)
+Master ◀──TASK_RESULT (POST /api/results)── Ajan  done / failed + üretilen dosyalar
+```
+
+- `result_receiver.py`
+  - `receive_result(conn, mesaj)`: mesajı doğrular, görevi `done` / `failed` yapar; başarısızsa sebebi `task_routing.error_message`'a yazar. Bilinmeyen görev → 404, başka ajana atanmış ya da gönderilmemiş görev → 409. Aynı görev için tekrar gelen ya da geç gelen sonuç görevi değiştirmez (`recorded: false`).
+  - `expire_overdue(conn, timeout_s)`: `config.TASK_TIMEOUT` (15 dk) içinde sonucu gelmeyen görevleri "Zaman aşımı" sebebiyle `failed` yapar. Kontrol merkezi bunu her yoklamada (2 sn) çağırır.
+- `requirements-service/server.py` → `POST /api/results`: ajanların sonuç gönderdiği uç.
+- `control_center.py` → `handle_result()`: sonucu kaydeder, mesaj akışına `TASK_RESULT` olayı ekler, ajanın durumunu yeniden yoklatır. Dağıtım sürerken (görevler henüz DB'ye yazılmadan) gelen sonuçlar bekletilir ve kayıt bitince işlenir.
+- `agent_client.HttpAgentClient(context=...)`: her `TASK_ASSIGN`'a ortak bilgi ekler; panel gereksinim metnini ve LLM modunu (`mock` / `ollama`) gönderir.
+- S3-06 (yerel git deposu ve ajan adına commit), S4-01 (`project_writer.py` ile proje klasörü / README / run.py) ve S3-07 (`task_results` kaydı, bağımlı görevleri gönderme) `ControlCenter._record_result_locked()` içinde birbirine bağlıdır.
+
+Deneme: `python3 start.py` → panelde "Sahte LLM" ile bir gereksinim gönder. Görevler önce "Devam Ediyor", birkaç saniye sonra "Tamamlandı" görünür; mesaj akışında `TASK_RESULT` satırları çıkar, ajanlar tekrar "Çevrimiçi" olur.
+
+Test: `python3 -m pytest tests/test_communication_flow.py -v`
+
 ## Paylaşılan Proje Deposu (S3-06)
-Ajanlar diski paylaşmadığı için ürettikleri kod `TASK_RESULT.files` (`{"backend/app.py": "kod"}`) içinde gelir; `project_repo.py` bunu ortak klasöre yazar.
-- Klasör: `shared/config.py` → `PROJECTS_DIR` (`projects/<requirement_id>/` altında `database/`, `backend/`, `frontend/`, `tests/`). `projects/` ana reponun `.gitignore` dosyasında.
+Ajanlar diski paylaşmadığı için ürettikleri kod `TASK_RESULT.files` (`{"backend/app.py": "kod"}`) içinde gelir; `project_writer.py` (S4-01) proje dosyalarını (`README.md`, `run.py` dahil) yazar, `project_repo.py` (S3-06) ise her proje klasörünü yerel bir git deposu olarak yönetip her ajanın sonucunu o ajan adına commit'ler.
+- Klasör: `shared/config.py` → `PROJECTS_DIR` (`projects/<requirement_id>/` altında `database/`, `backend/`, `frontend/`, `testing/`, `integration/`). `projects/` ana reponun `.gitignore` dosyasında.
 - `init_project(requirement_id, requirement_text)`: klasörü kurar ve `git init` yapar (ilk commit atılmaz). Aynı numaralı klasör başka bir gereksinime aitse (ör. `--fresh` sonrası) `<id>-eski-<tarih>` adıyla kenara taşınır.
 - `save_task_files(requirement_id, agent_name, category, files, title, task_id)`: dosyaları yazar, yazarı ajan (`agent_esra <agent_esra@cm6453.local>`), committer'ı Master olan bir commit atar; `{"paths", "commit", "warning"}` döner.
-  - Her ajan yalnızca kendi klasörüne yazabilir (testing → `tests/`); `..`, mutlak yol ve `.git` reddedilir. Bir yol bile hatalıysa hiçbir dosya yazılmaz.
+  - Her ajan yalnızca kendi klasörüne yazabilir (`testing` → `testing/` veya `tests/`, `integration` → `integration/`); `..`, mutlak yol ve `.git` reddedilir. Bir yol bile hatalıysa hiçbir dosya yazılmaz.
   - Aynı projeye aynı anda gelen sonuçlar sırayla commit'lenir. Git kurulu değilse dosyalar yine yazılır, yalnızca commit atlanır.
-- `project_summary(requirement_id)`: dosya listesi ve `git log` (panel / demo için).
-- Bağlantı noktası: S3-05'in `ControlCenter._record_result()` içinde, sonucu `done` olan görevin dosyaları burada yazılacak.
+- `commit_project_files(requirement_id, agent_name, category, paths, title, task_id)`: `project_writer.py` tarafından yazılan dosyaları mevcut proje klasöründe ajan adına commit'ler (`ControlCenter._write_project()` buradan çağırır).
+- `project_summary(requirement_id)`: dosya listesi ve `git log` (panel / demo için; `ControlCenter.project_info()` çıktısında `commits` olarak döner).
 - Test: `pytest tests/test_project_repo.py -v` (Ollama gerekmez, geçici klasör kullanır)
+
+## S3-07 — Sonuç kaydı ve görev bağımlılıkları
+
+- `task_dependencies.py`: her göreve `depends_on` ekler. Sıra S1-04 prompt hattıyla aynı: database → backend → frontend; testing yalnızca backend'i bekler. Döngü, bilinmeyen kategori ve kendine bağımlılık reddedilir; `task_breakdown.break_down()` bunu otomatik çağırır.
+- `dispatcher.dispatch()`: bağımlılığı bitmeyen görevi göndermez, `send_status="pending"` ve `waiting_for` ile bekletir (panelde "Bekliyor"). Kapatmak için `shared/config.py` → `ENFORCE_TASK_DEPENDENCIES = False`.
+- `db_writer.save_result()` / `save_task_result()`: sonucu `task_results` tablosuna yazar (kod, done/failed, hata, ajan, model, dosya yolu, başlangıç/bitiş, süre). Başarısız görev, ona bağlı bekleyen görevleri "bağımlılık başarısız" sebebiyle `failed` yapar.
+- `distribution.handle_result(conn, task_result_msg, send)`: sonucu kaydeder, bağımlılığı tamamlanan görevleri gönderir. Gönderilen `TASK_ASSIGN` mesajında isteğe bağlı `context` alanı var: gereksinim metni + önceki görevlerin dosyaları (ör. backend'e `context["files"]["database/schema.sql"]`). S3-05'in `/api/results` ucu bu fonksiyonu çağırmalı.
+- Migration: `worker-agents/database-agent/db/migrate_task_results.py` mevcut veritabanını bozmadan yeni tabloları/sütunları ekler (`start.py` bunu otomatik çalıştırır).
+- Testler: `tests/test_task_dependencies.py`, `tests/test_db_writer_results.py`, `tests/test_dependency_flow.py`, `tests/test_task_results_migration.py`.

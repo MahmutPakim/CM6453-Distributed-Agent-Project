@@ -12,6 +12,18 @@ Yalnızca Python standart kütüphanesi kullanır (pip install gerekmez).
 - GET  /api/prompts         kayıtlı hatların listesi (en yeni önce)
 - GET  /api/prompts/<id>    tek bir kayıtlı hat
 - GET  /api/health          sağlık kontrolü
+- POST /api/results         S3-05: ajanın TASK_RESULT mesajı (görev done / failed olur)
+- POST /api/network         ağ modu: {"mode": "local" | "team" | "tailscale"} (ajanlar nerede çalışıyor)
+- POST /api/pool/next       ekip modu: katılan bilgisayar "bana iş var mı?" diye sorar
+- POST /api/pool/leave      ekip modu: bilgisayar ekipten ayrılır
+- GET  /api/pool/local      "Ekibe katıl" kartı: bu bilgisayarın IP'si, modelleri, durumu
+- POST /api/pool/local/start|stop  bu bilgisayarı bir Master'ın ekibine kat / ayır
+- GET  /api/github/status   GitHub oturumu (yalnızca bu bilgisayardan, panelin kendi sayfasından)
+- POST /api/github/login    device flow başlatır {"remember": bool}; /logout, /cancel
+- POST /api/github/publish  projeyi kullanıcının hesabında yeni repoya gönderir
+- GET  /api/project.zip     üretilen projeyi zip olarak indirir (?requirement_id=N)
+- GET  /api/progress        son gereksinimin yapım ilerlemesi (?requirement_id=N ile başkası)
+- GET  /api/output/<task_id> görevin ürettiği dosyalar (kod görüntüleyici için)
 
 Üretilen her hat generated/<requirement_id>.json olarak saklanır.
 Master Agent ileride bu dosyaları (veya API'yi) okuyup adımları sırayla çalıştırabilir.
@@ -28,7 +40,9 @@ from datetime import datetime, timezone
 from functools import partial
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import threading
 from pathlib import Path
+from urllib.parse import urlparse
 
 SERVICE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SERVICE_DIR))
@@ -36,6 +50,12 @@ sys.path.insert(0, str(SERVICE_DIR))
 from prompt_builder import ProjectSpec, ValidationError, build_pipeline  # noqa: E402
 
 PROJECT_ROOT = SERVICE_DIR.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+sys.path.insert(0, str(PROJECT_ROOT / "master-agent"))
+from shared import protocol  # noqa: E402
+from result_receiver import ResultError, receive_result  # noqa: E402
+from progress import requirement_progress, task_output  # noqa: E402
+from team_pool import is_pool_agent  # noqa: E402
 WEB_DIR = PROJECT_ROOT / "web"
 DEFAULT_OUTPUT_DIR = SERVICE_DIR / "generated"
 DEFAULT_DB_PATH = PROJECT_ROOT / "worker-agents" / "database-agent" / "db" / "agents.db"
@@ -59,6 +79,7 @@ DEFAULT_SEED_AGENTS = [
     ("agent_merve", "backend", "online", "gemma3:4b", 76, 73, 73),
     ("agent_esra", "database", "busy", "qwen2.5-coder:7b", 79, 73, 73),
     ("agent_okan", "testing", "offline", "gemma3:4b", 76, 73, 73),
+    ("agent_ilayda", "integration", "offline", "gemma3:4b", 76, 73, 73),
     ("agent_turgay", "scrum_master", "online", "qwen2.5:7b", 72, 77, 73),
 ]
 
@@ -205,10 +226,18 @@ class RequirementHandler(SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self._cors()
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # İstemci cevabı beklemeden bağlantıyı kapattı (sekme kapandı, ajan zaman aşımına
+            # uğrayıp sonucu yeniden gönderecek). İşlem zaten yapıldı; hata dökümü basılmaz.
+            self.close_connection = True
 
     def _cors(self) -> None:
-        # index.html başka bir sunucudan (ör. Live Server) açılırsa da çalışsın
+        # index.html başka bir sunucudan (ör. Live Server) açılırsa da çalışsın.
+        # GitHub ve proje indirme adresleri hariç: başka siteler bunlara erişemesin.
+        if self.path.startswith(("/api/github", "/api/project.zip")):
+            return
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
@@ -244,6 +273,11 @@ class RequirementHandler(SimpleHTTPRequestHandler):
         if path == "/api/system":
             return self._send_json(HTTPStatus.OK, self._system_info())
 
+        if path == "/api/pool/local":
+            if not self._private_request():
+                return
+            return self._send_json(HTTPStatus.OK, self.control.join_status(refresh="refresh=1" in query))
+
         if path == "/api/events":
             if self.control is None:
                 return self._send_json(HTTPStatus.OK, [])
@@ -257,6 +291,9 @@ class RequirementHandler(SimpleHTTPRequestHandler):
             try:
                 agents = fetch_agents_list(self.db_path)
                 if self.control is not None:
+                    # ekip modu: sanal "ekip" ajanı ve katılan bilgisayarlar ajan
+                    # kartlarında değil, Ekip kartında gösterilir
+                    agents = [a for a in agents if not is_pool_agent(a["agent_name"])]
                     for agent in agents:
                         agent.update(self.control.agent_runtime(agent["agent_name"]))
                 return self._send_json(HTTPStatus.OK, agents)
@@ -275,6 +312,54 @@ class RequirementHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/activities":
             return self._send_json(HTTPStatus.OK, self._list_activities())
+
+        if path == "/api/progress":
+            req_id = None
+            for part in query.split("&"):
+                if part.startswith("requirement_id=") and part[15:].isdigit():
+                    req_id = int(part[15:])
+            try:
+                with get_db_connection(self.db_path) as conn:
+                    data = requirement_progress(conn, req_id)
+            except sqlite3.Error as exc:
+                return self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+            # Henüz gereksinim yoksa boş cevap (panel "henüz yapım yok" der)
+            if data and self.control is not None:
+                data["project"] = self.control.project_info(data["requirement"]["id"])
+            return self._send_json(HTTPStatus.OK, data or {"requirement": None, "steps": []})
+
+        if path == "/api/github/status":
+            return self._github(path)
+
+        if path == "/api/project.zip":
+            if not self._private_request():
+                return
+            req_id = None
+            for part in query.split("&"):
+                if part.startswith("requirement_id=") and part[15:].isdigit():
+                    req_id = int(part[15:])
+            try:
+                req_id, data = self.control.project_archive(req_id)
+            except KeyError as exc:
+                return self._send_json(HTTPStatus.NOT_FOUND, {"error": str(exc).strip("'\"")})
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f'attachment; filename="proje-{req_id}.zip"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+
+        if path.startswith("/api/output/"):
+            task_id = path.rsplit("/", 1)[-1]
+            try:
+                with get_db_connection(self.db_path) as conn:
+                    data = task_output(conn, task_id)
+            except sqlite3.Error as exc:
+                return self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+            if data is None:
+                return self._send_json(HTTPStatus.NOT_FOUND, {"error": "Görev bulunamadı"})
+            return self._send_json(HTTPStatus.OK, data)
 
         if path == "/api/prompts":
             return self._send_json(HTTPStatus.OK, self._list_saved())
@@ -305,8 +390,20 @@ class RequirementHandler(SimpleHTTPRequestHandler):
             except Exception as e:
                 return self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(e)})
 
-        if path in ("/api/run", "/api/reset", "/api/agents/power"):
+        if path in ("/api/run", "/api/reset", "/api/agents/power", "/api/network"):
             return self._control_post(path)
+
+        if path == "/api/results":
+            return self._receive_result()
+
+        if path in ("/api/pool/next", "/api/pool/leave"):
+            return self._pool(path)
+
+        if path in ("/api/pool/local/start", "/api/pool/local/stop"):
+            return self._pool_local(path)
+
+        if path.startswith("/api/github/"):
+            return self._github(path)
 
         if path in ("/api/agents/status", "/api/agents/update"):
             try:
@@ -340,16 +437,194 @@ class RequirementHandler(SimpleHTTPRequestHandler):
 
         return self._send_json(HTTPStatus.NOT_FOUND, {"error": "Bilinmeyen endpoint"})
 
+    # ---------- görev sonuçları (S3-05) ----------
+    def _receive_result(self):
+        """Ajanın TASK_RESULT mesajını alır; görev done / failed olur."""
+        try:
+            message = self._read_json()
+            if self.control is not None:
+                info = self.control.handle_result(message)
+            else:
+                with get_db_connection(self.db_path) as conn:
+                    info = receive_result(conn, message)
+        except ValidationError as exc:
+            return self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Geçersiz girdi", "fields": exc.errors})
+        except protocol.ProtocolError as exc:
+            return self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        except ResultError as exc:
+            return self._send_json(exc.status, {"error": str(exc)})
+        except Exception as exc:
+            return self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+        return self._send_json(HTTPStatus.OK, info)
+
+    # ---------- ekip modu ----------
+    def _pool(self, path: str):
+        """Katılan bilgisayarlar soruyor (Tailscale ağından gelir; GitHub gibi kapalı değil:
+        yalnızca görev alır ve varlık bildirir)."""
+        if self.control is None:
+            return self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
+                "error": "Sistem tek dosyadan başlatılmadı. 'python3 start.py' ile başlatın."})
+        try:
+            data = self._read_json()
+            if not isinstance(data, dict):
+                raise ValueError("JSON nesnesi bekleniyor")
+            name = str(data.get("name") or "")
+            if path == "/api/pool/leave":
+                self.control.pool_leave(name)
+                return self._send_json(HTTPStatus.OK, {"left": True})
+            ip = data.get("ip")
+            ip = str(ip)[:45] if ip else None
+            plat = data.get("platform")
+            busy = data.get("busy")
+            return self._send_json(HTTPStatus.OK, self.control.pool_next(
+                name, str(data.get("model") or ""), ip=ip,
+                platform=str(plat)[:30] if plat else None,
+                busy=busy if isinstance(busy, bool) else None))
+        except ValidationError as exc:
+            return self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Geçersiz girdi", "fields": exc.errors})
+        except ValueError as exc:
+            return self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+
+    def _pool_local(self, path: str):
+        """Bu panelin bir ekibe katılması: yalnızca bu bilgisayardan."""
+        if not self._private_request():
+            return
+        try:
+            if path == "/api/pool/local/stop":
+                return self._send_json(HTTPStatus.OK, self.control.leave_team())
+            data = self._read_json()
+            master = str(data.get("master_url") or "").strip()
+            parsed = urlparse(master)
+            if parsed.scheme not in ("http", "https") or not parsed.hostname:
+                raise ValueError("Master adresi http://IP:8000 biçiminde olmalı")
+            return self._send_json(HTTPStatus.OK, self.control.join_team(
+                master, str(data.get("name") or ""), str(data.get("model") or "")))
+        except ValidationError as exc:
+            return self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Geçersiz girdi", "fields": exc.errors})
+        except ValueError as exc:
+            return self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+
     # ---------- kontrol merkezi (start.py) ----------
     def _system_info(self) -> dict:
         if self.control is None:
             return {"managed": False}
         info = {"managed": True, "endpoints": self.control.endpoints,
-                "local_agents": sorted(self.control.local)}
+                "local_agents": sorted(self.control.local),
+                "network": self._network_info()}
         try:
             info["llm"] = self.control.llm_status()
         except Exception as exc:
             info["llm"] = {"ollama": False, "error": str(exc)}
+        return info
+
+    # ---------- GitHub (yalnızca bu bilgisayardan, panelin kendi sayfasından) ----------
+    LOCAL_CLIENTS = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+    def _private_request(self) -> bool:
+        """GitHub ve proje indirme adresleri kullanıcının hesabına/çıktısına dokunur:
+        - Tailscale'deki başka bir bilgisayardan gelen istek reddedilir (403).
+        - Başka bir web sitesinin tarayıcı üzerinden attığı istek reddedilir: Origin
+          başlığı varsa panelin kendi adresi olmalı (CORS '*' bu adreslere uygulanmaz)."""
+        if self.control is None:
+            self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
+                "error": "Sistem tek dosyadan başlatılmadı. 'python3 start.py' ile başlatın."})
+            return False
+        if self.client_address[0] not in self.LOCAL_CLIENTS:
+            self._send_json(HTTPStatus.FORBIDDEN, {
+                "error": "GitHub işlemleri yalnızca paneli çalıştıran bilgisayardan yapılabilir."})
+            return False
+        origin = self.headers.get("Origin")
+        if origin:
+            parsed = urlparse(origin)
+            port = self.server.server_address[1]
+            if parsed.hostname not in ("localhost", "127.0.0.1") or parsed.port != port:
+                self._send_json(HTTPStatus.FORBIDDEN, {
+                    "error": "Bu istek panelin kendi sayfasından gelmedi; reddedildi."})
+                return False
+        return True
+
+    def _github(self, path: str):
+        if not self._private_request():
+            return
+        github = self.control.github
+        if github is None:
+            return self._send_json(HTTPStatus.SERVICE_UNAVAILABLE,
+                                   {"error": "GitHub bağlantısı bu panelde etkin değil."})
+        from github_publisher import GitHubError
+        try:
+            if path == "/api/github/status":
+                return self._send_json(HTTPStatus.OK, github.status())
+            if path == "/api/github/login":
+                data = self._read_json()
+                return self._send_json(HTTPStatus.OK, github.start_login(bool(data.get("remember"))))
+            if path == "/api/github/cancel":
+                github.cancel_login()
+                return self._send_json(HTTPStatus.OK, github.status())
+            if path == "/api/github/logout":
+                github.logout()
+                return self._send_json(HTTPStatus.OK, github.status())
+            if path == "/api/github/publish":
+                data = self._read_json()
+                return self._send_json(HTTPStatus.OK, self.control.publish_github(data.get("requirement_id")))
+            return self._send_json(HTTPStatus.NOT_FOUND, {"error": "Bilinmeyen GitHub işlemi"})
+        except GitHubError as exc:
+            return self._send_json(exc.status if 400 <= exc.status < 600 else 502, {"error": str(exc)})
+        except KeyError as exc:
+            return self._send_json(HTTPStatus.NOT_FOUND, {"error": str(exc).strip("'\"")})
+        except (ValueError, RuntimeError) as exc:
+            return self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+
+    # ---------- ağ modu ----------
+    def _panel_address(self) -> tuple:
+        host, port = self.server.server_address[:2]
+        return str(host), int(port)
+
+    def _update_remote_listener(self) -> None:
+        """Tailscale modunda uzak ajanlar sonuçlarını panelin Tailscale IP'sine gönderir.
+        Panel yalnızca 127.0.0.1'de dinliyorsa o IP'de ikinci bir dinleyici açılır;
+        yerel moda dönünce kapatılır. 0.0.0.0'da dinleyen panelin buna ihtiyacı yok."""
+        control = self.control
+        host, port = self._panel_address()
+        if control.network not in ("tailscale", "team") or host in ("0.0.0.0", "", "::"):
+            for server in control.extra_listeners.values():
+                server.shutdown()
+                server.server_close()
+            control.extra_listeners.clear()
+            return
+        info = control.network_info(port)
+        ip = info["tailscale_ip"]
+        if not ip or ip in control.extra_listeners:
+            return
+        try:
+            server = ThreadingHTTPServer((ip, port), self.server.RequestHandlerClass)
+        except OSError as exc:
+            control.events.add("error", f"Panel {ip}:{port} adresinde açılamadı: {exc}")
+            return
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        control.extra_listeners[ip] = server
+        control.events.add("system", f"Panel uzak ajanlar için http://{ip}:{port} adresinde de dinliyor")
+
+    def _network_info(self) -> dict:
+        host, port = self._panel_address()
+        info = self.control.network_info(port)
+        if host in ("0.0.0.0", "", "::"):
+            info["reachable"] = True
+        else:
+            info["reachable"] = bool(info["tailscale_ip"]) and info["tailscale_ip"] in self.control.extra_listeners
+        if info["mode"] == "team" and not info["tailscale_ip"]:
+            info["warning"] = ("Bu bilgisayarda Tailscale IP'si bulunamadı. Tailscale açık ve bağlı "
+                               "olmalı; yoksa ekip arkadaşlarının bilgisayarları bu panele ulaşamaz.")
+        elif info["mode"] == "team" and not info["reachable"]:
+            info["warning"] = "Panel Tailscale adresinde açılamadı; olay akışındaki hataya bakın."
+        elif info["mode"] == "tailscale" and not info["tailscale_ip"]:
+            info["warning"] = ("Bu bilgisayarda Tailscale IP'si bulunamadı. Tailscale uygulaması "
+                               "açık ve bağlı mı? Uzak ajanlar sonuç gönderemez.")
+        elif info["mode"] == "tailscale" and not info["reachable"]:
+            info["warning"] = "Panel Tailscale adresinde açılamadı; olay akışındaki hataya bakın."
+        elif info["tailscale_ip"] and info["tailscale_ip"] != info["configured_ip"]:
+            info["warning"] = (f"Bu bilgisayarın Tailscale IP'si {info['tailscale_ip']}, "
+                               f"config'te {info['configured_ip']} yazıyor. Komutlarda doğru "
+                               "adres kullanılıyor; config.PANEL_TAILSCALE_IP'yi güncelleyin.")
         return info
 
     def _control_post(self, path: str):
@@ -363,6 +638,11 @@ class RequirementHandler(SimpleHTTPRequestHandler):
                 return self._send_json(HTTPStatus.OK, result)
             if path == "/api/reset":
                 return self._send_json(HTTPStatus.OK, self.control.reset())
+            if path == "/api/network":
+                mode = str(self._read_json().get("mode", ""))
+                self.control.set_network(mode)
+                self._update_remote_listener()
+                return self._send_json(HTTPStatus.OK, self._network_info())
             data = self._read_json()
             result = self.control.set_power(data.get("agent_name", ""), bool(data.get("on")))
             return self._send_json(HTTPStatus.OK, result)

@@ -25,9 +25,13 @@ class DispatchError(Exception):
 
 class HttpAgentClient:
     def __init__(self, endpoints: dict, timeout: float = 10,
-                 post: Optional[Callable] = None) -> None:
-        """endpoints: {"agent_melisa": "http://100.x.y.z:8101", ...}"""
+                 post: Optional[Callable] = None, context: Optional[dict] = None) -> None:
+        """endpoints: {"agent_melisa": "http://100.x.y.z:8101", ...}
+        context  : (S3-05) her TASK_ASSIGN'a eklenecek ortak bilgi, ör.
+                   {"requirement": "...", "llm": "mock"}. Payload'da "context"
+                   varsa (S3-07: önceki görevlerin çıktıları) onunla birleştirilir."""
         self.endpoints = dict(endpoints)
+        self.context = dict(context or {})
         self.timeout = timeout
         self._post = post or requests.post
 
@@ -37,15 +41,20 @@ class HttpAgentClient:
             raise DispatchError(f"{agent_name} için adres tanımlı değil (config.AGENT_ENDPOINTS)")
         return url.rstrip("/")
 
-    def send(self, target_agent: str, payload: dict) -> bool:
-        url = self.url_for(target_agent) + "/task"
-        message = protocol.make_task_assign(
+    def build_message(self, payload: dict) -> dict:
+        """dispatcher payload'ından ajana gidecek TASK_ASSIGN mesajı."""
+        return protocol.make_task_assign(
             task_id=payload["task_id"],
             category=payload["task_type"],
             title=payload.get("title") or payload["description"],
             description=payload["description"],
             weights=payload.get("requirements") or {},
+            context={**self.context, **(payload.get("context") or {})} or None,
         )
+
+    def send(self, target_agent: str, payload: dict) -> bool:
+        url = self.url_for(target_agent) + "/task"
+        message = self.build_message(payload)
         try:
             response = self._post(url, json=message, timeout=self.timeout)
         except requests.RequestException as exc:

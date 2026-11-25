@@ -4,10 +4,18 @@ Kontrol merkezi: tüm sistemi tek süreçte yönetir (start.py ve web paneli iç
 - Yerel worker ajanları başlatır / durdurur (agent_server.py)
 - Ajanların /heartbeat adresini sürekli yoklar, durum değişikliklerini DB'ye yazar
 - Panelden gelen gereksinimi böler ve gerçek HTTP ile ajanlara dağıtır (S2-05)
-- Her protokol mesajını (TASK_ASSIGN, TASK_ACK, durum değişimi) bir olay
-  akışına kaydeder; panel bu akışı canlı gösterir
+- Her protokol mesajını (TASK_ASSIGN, TASK_ACK, TASK_RESULT, durum değişimi)
+  bir olay akışına kaydeder; panel bu akışı canlı gösterir
+- S3-05: ajanlardan gelen TASK_RESULT'ı işler (handle_result) ve
+  config.TASK_TIMEOUT içinde sonucu gelmeyen görevleri "failed" sayar
+- S4-05: hataları sınıflandırır (failure_type), panelde "ne yapmalı" ipucu gösterir,
+  görev tutan ajan art arda 3 yoklamada cevap vermezse görevi agent_offline sayar ve
+  geçici hatalarda (Ollama kapalı, ajan kapandı, zaman aşımı) görevi aynı ajana
+  artan beklemeyle (10, 20, 40 sn) en fazla MAX_TASK_RETRIES kez yeniden gönderir
 """
+import ipaddress
 import logging
+import socket
 import sqlite3
 import sys
 import threading
@@ -23,17 +31,60 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "worker-agents" / "common"))
 
-from shared import config  # noqa: E402
+from shared import config, protocol  # noqa: E402
 from agent_client import DispatchError, HttpAgentClient  # noqa: E402
 from agent_status import check_agent, update_status  # noqa: E402
-from distribution import distribute  # noqa: E402
+from distribution import distribute, handle_result as save_and_dispatch_ready  # noqa: E402
+from db_writer import _fail_dependents  # noqa: E402
 from task_breakdown import break_down  # noqa: E402
 from agent_server import WorkerAgent, make_server  # noqa: E402
+from result_receiver import ResultError, expire_overdue, receive_result  # noqa: E402
+from task_runner import TaskRunner, ollama_llm_factory  # noqa: E402
+from project_writer import project_dir, project_files, project_zip, write_project  # noqa: E402
+from project_repo import commit_project_files, project_summary as repo_summary  # noqa: E402
+from progress import requirement_progress  # noqa: E402
+from failure_types import AGENT_OFFLINE, TIMEOUT, classify_failure, hint_for, is_transient  # noqa: E402
+from failure_tracking import (OfflineTracker, due_retries, fail_offline, holding_tasks,  # noqa: E402
+                              mark_failure_type, mark_retry_sent, retries_used, schedule_retry)
+from retry import backoff_delay  # noqa: E402
+from migrate_failure_type import add_failure_type  # noqa: E402
+from team_pool import MEMBER_PREFIX, POOL_AGENT, TeamPool, clean_name, is_pool_agent  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
 LOCAL_HOSTS = ("localhost", "127.0.0.1")
-WORKER_CATEGORIES = ("frontend", "backend", "database", "testing")
+WORKER_CATEGORIES = protocol.WORKER_CATEGORIES  # S4-02: integration dahil 5 kategori
+NETWORK_MODES = ("local", "tailscale", "team")
+TAILSCALE_RANGE = ipaddress.ip_network("100.64.0.0/10")
+
+
+def _assigned_models() -> dict:
+    """Sprint 2'de ajanlara atanan modeller; DB'de model yoksa (puanlar yüklenmemişse) kullanılır."""
+    db_dir = ROOT / "worker-agents" / "database-agent" / "db"
+    if str(db_dir) not in sys.path:
+        sys.path.insert(0, str(db_dir))
+    try:
+        from import_model_scores import AGENT_MODELS
+    except ImportError:
+        return {}
+    return AGENT_MODELS
+
+
+def detect_tailscale_ip() -> Optional[str]:
+    """Bu bilgisayarın Tailscale IP'si; Tailscale bağlı değilse None.
+
+    Tailscale'in sabit adresine (100.100.100.100) giden UDP soketinin yerel adresi,
+    işletim sisteminin o yol için seçtiği arayüzün IP'sidir. connect() paket göndermez."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("100.100.100.100", 53))
+            ip = sock.getsockname()[0]
+    except OSError:
+        return None
+    try:
+        return ip if ipaddress.ip_address(ip) in TAILSCALE_RANGE else None
+    except ValueError:
+        return None
 
 
 def _now() -> str:
@@ -62,13 +113,16 @@ class EventLog:
 
 
 class LocalAgent:
-    """Bu bilgisayarda çalışan bir worker ajan sunucusu."""
+    """Bu bilgisayarda çalışan bir worker ajan sunucusu ve görev çalıştırıcısı (S3-05)."""
 
-    def __init__(self, name: str, category: str, model: Optional[str], url: str) -> None:
+    def __init__(self, name: str, category: str, model: Optional[str], url: str,
+                 master_url: Optional[str] = None) -> None:
         self.name, self.category, self.model, self.url = name, category, model, url
+        self.master_url = master_url
         self.port = urlparse(url).port
         self.agent: Optional[WorkerAgent] = None
         self.server = None
+        self.runner: Optional[TaskRunner] = None
 
     @property
     def running(self) -> bool:
@@ -80,10 +134,17 @@ class LocalAgent:
         self.agent = WorkerAgent(self.name, self.category, model_name=self.model)
         self.server = make_server(self.agent, "0.0.0.0", self.port)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        # Sonuçlar diğer bilgisayarlardaki ajanlarla aynı yoldan, HTTP ile gelir
+        self.runner = TaskRunner(self.agent, master_url=self.master_url,
+                                 llm_factory=ollama_llm_factory(config.OLLAMA_HOST))
+        self.runner.start()
 
     def stop(self) -> None:
         if not self.running:
             return
+        if self.runner:
+            self.runner.stop()
+            self.runner = None
         self.server.shutdown()
         self.server.server_close()
         self.server = None
@@ -96,11 +157,16 @@ class LocalAgent:
 class _LoggingClient(HttpAgentClient):
     """HttpAgentClient + her mesajı olay akışına yazar."""
 
-    def __init__(self, events: EventLog, *args, **kwargs) -> None:
+    def __init__(self, events: EventLog, *args, pool_assign: Optional[Callable] = None,
+                 **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.events = events
+        self.pool_assign = pool_assign
 
     def send(self, target_agent: str, payload: dict) -> bool:
+        if target_agent == POOL_AGENT and self.pool_assign is not None:
+            # Ekip modu: görevi o an boşta olan bilgisayara ver (yoksa sıraya koy)
+            return self.pool_assign(self.build_message(payload))
         title = payload.get("title") or payload.get("task_type")
         self.events.add("assign", f"TASK_ASSIGN → {target_agent}: {title}", agent=target_agent,
                         category=payload.get("task_type"), task_id=payload.get("task_id"))
@@ -115,9 +181,44 @@ class _LoggingClient(HttpAgentClient):
 
 class ControlCenter:
     def __init__(self, db_path: Path, endpoints: Optional[dict] = None,
-                 poll_interval: float = 2.0, llm_factory: Optional[Callable] = None) -> None:
+                 poll_interval: float = 2.0, llm_factory: Optional[Callable] = None,
+                 master_url: Optional[str] = None,
+                 task_timeout: Optional[float] = None,
+                 network: Optional[str] = None,
+                 network_endpoints: Optional[dict] = None,
+                 projects_dir: Optional[Path] = None,
+                 github=None) -> None:
+        """master_url : yerel ajanların TASK_RESULT göndereceği panel adresi
+                        (ör. http://127.0.0.1:8000); start.py verir.
+        task_timeout : sonucu bu kadar saniyede gelmeyen görev "failed" olur
+                        (varsayılan config.TASK_TIMEOUT).
+        network      : "local" (hepsi bu bilgisayarda) ya da "tailscale" (ajanlar ekip
+                        arkadaşlarının bilgisayarında); panelden değiştirilebilir.
+        network_endpoints : mod -> ajan adresleri (varsayılan config'teki iki liste).
+        projects_dir : üretilen projelerin yazıldığı klasör (varsayılan config.PROJECTS_DIR).
+        github       : GitHubSession (panelden giriş ve "GitHub'a gönder"); start.py verir."""
         self.db_path = Path(db_path)
-        self.endpoints = dict(endpoints if endpoints is not None else config.AGENT_ENDPOINTS)
+        self.master_url = master_url
+        self.task_timeout = task_timeout if task_timeout is not None else config.TASK_TIMEOUT
+        self.network_endpoints = dict(network_endpoints or {
+            "local": config.AGENT_ENDPOINTS, "tailscale": config.TAILSCALE_ENDPOINTS})
+        self.network_endpoints.setdefault("team", {})  # ekip modunda sabit ajan yok
+        if network is None:
+            network = "tailscale" if endpoints is not None and \
+                dict(endpoints) == dict(self.network_endpoints["tailscale"]) else "local"
+        self.network = network
+        self.endpoints = dict(endpoints if endpoints is not None else self.network_endpoints[network])
+        # Tailscale modunda panelin Tailscale IP'sinde de dinlemesi için açılan ek
+        # sunucular (requirements-service/server.py yönetir)
+        self.extra_listeners: dict = {}
+        self.projects_dir = Path(projects_dir) if projects_dir else config.PROJECTS_DIR
+        self.github = github
+        # Ekip modu: "Ekibe katıl" ile eklenen bilgisayarlar (team_pool.py)
+        self.pool = TeamPool(on_event=lambda kind, msg, **kw: self.events.add(kind, msg, **kw))
+        self._unsynced: dict = {}          # task_id -> bilgisayar (DB'ye yazılacak atamalar)
+        self._sync_lock = threading.Lock()
+        # Bu panelin kendisi bir ekibe katıldıysa (pool_worker.py)
+        self.pool_worker = None
         self.poll_interval = poll_interval
         self.events = EventLog()
         self.local: dict[str, LocalAgent] = {}
@@ -125,8 +226,28 @@ class ControlCenter:
         self.last_seen: dict[str, str] = {}
         self._llm_factory = llm_factory
         self._run_lock = threading.Lock()
+        # S3-05 + S3-07: her gereksinimin gönderim istemcisi (LLM modu context'inde);
+        # bağımlı görevler sonuç gelince aynı istemciyle gönderilir
+        self._clients: dict = {}
+        # S3-05: dağıtım sürerken (görevler DB'ye yazılmadan) gelen sonuçlar
+        self._early_lock = threading.Lock()
+        self._distributing = 0  # sürmekte olan dağıtım sayısı (run + bağımlı görev gönderimi)
+        self._early_results: list[dict] = []
+        # S4-02: sonuçlar sırayla işlenir. Görev "done" yapılması (receive_result) ile çıktının
+        # kaydedilmesi (task_results) ayrı adımlar; iki sonuç aynı anda işlenirse biri diğerinin
+        # görevini "done" görüp çıktısı kaydedilmeden bağımlı görevi (ör. frontend + testing'i
+        # bekleyen integration) eksik dosyalarla gönderebilirdi. RLock: erken gelen sonuçlar
+        # aynı thread'de yeniden _record_result'a girer.
+        self._result_lock = threading.RLock()
         self._stop = threading.Event()
         self._poller: Optional[threading.Thread] = None
+        # S4-05: görev tutan ajan art arda 3 yoklamada çevrimdışıysa kayıp sayılır
+        self.offline_tracker = OfflineTracker(threshold=3)
+        self.max_retries = getattr(config, "MAX_TASK_RETRIES", 3)
+        self.retry_backoff = getattr(config, "RETRY_BACKOFF_SECONDS", 10)
+        if self.db_path.exists():  # eski veritabanında failure_type sütunu yoksa ekle
+            with self._connect() as conn:
+                add_failure_type(conn)
 
     # ---------- veritabanı ----------
     def _connect(self) -> sqlite3.Connection:
@@ -146,13 +267,15 @@ class ControlCenter:
         info = self._agent_rows()
         started = []
         for name, url in self.endpoints.items():
+            if name in self.local and self.local[name].running:
+                continue  # mod değişirken zaten çalışan yerel ajan
             if urlparse(url).hostname not in LOCAL_HOSTS:
                 self.events.add("system", f"{name} uzak ajan olarak izleniyor ({url})", agent=name)
                 continue
             category, model = info.get(name, (None, None))
             if category not in WORKER_CATEGORIES:
                 continue
-            local = LocalAgent(name, category, model, url)
+            local = LocalAgent(name, category, model, url, master_url=self.master_url)
             try:
                 local.start()
             except OSError as exc:
@@ -193,6 +316,177 @@ class ControlCenter:
             info["current_task"] = tasks[0]["task_id"] if tasks else None
         return info
 
+    # ---------- ekip modu: katılan bilgisayarlar ----------
+    def _ensure_pool_agent(self, conn) -> None:
+        """Görevlerin atandığı sanal 'ekip' ajanı (agents tablosunda bir satır olmalı)."""
+        conn.execute("INSERT OR IGNORE INTO agents (agent_name, category, status, model_name) "
+                     "VALUES (?, 'master', 'online', 'ekip')", (POOL_AGENT,))
+
+    def _pool_assign(self, message: dict) -> bool:
+        """'ekip' ajanına gelen görevi o an boşta olan bilgisayara verir; yoksa sıraya koyar.
+        Bilgisayar görevi bir sonraki sorusunda (/api/pool/next) alır."""
+        title = message.get("title") or message.get("category")
+        member = self.pool.assign(message)
+        if member:
+            self.events.add("assign", f"TASK_ASSIGN → {MEMBER_PREFIX}{member}: {title}",
+                            agent=MEMBER_PREFIX + member, category=message.get("category"),
+                            task_id=message.get("task_id"))
+            self._unsynced[message["task_id"]] = member
+        else:
+            self.events.add("assign", f"{title}: ekipte boşta bilgisayar yok, görev sırada bekliyor",
+                            category=message.get("category"), task_id=message.get("task_id"))
+        return True
+
+    def _sync_pool_routing(self) -> None:
+        """Görevi alan bilgisayarı task_routing'e yazar (gösterim ve sonuç kontrolü için).
+        Görev satırı henüz yoksa (dağıtım sürüyor) sonraki çağrıda tekrar denenir."""
+        if not self._unsynced:
+            return
+        with self._sync_lock, self._connect() as conn:
+            for task_id, member in list(self._unsynced.items()):
+                row = conn.execute("SELECT id, category FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
+                if row is None:
+                    continue
+                name = MEMBER_PREFIX + member
+                info = next((m for m in self.pool.snapshot()["members"] if m["name"] == member), {})
+                existing = conn.execute("SELECT id FROM agents WHERE agent_name = ?", (name,)).fetchone()
+                if existing:
+                    agent_id = existing[0]
+                    conn.execute("UPDATE agents SET model_name = ? WHERE id = ?", (info.get("model"), agent_id))
+                else:
+                    agent_id = conn.execute(
+                        "INSERT INTO agents (agent_name, category, status, model_name) VALUES (?, ?, 'online', ?)",
+                        (name, row[1], info.get("model"))).lastrowid
+                conn.execute("UPDATE task_routing SET agent_id = ? WHERE id = "
+                             "(SELECT MAX(id) FROM task_routing WHERE task_id = ?)", (agent_id, row[0]))
+                self._unsynced.pop(task_id, None)
+            conn.commit()
+
+    def pool_next(self, name: str, model: str, ip: Optional[str] = None,
+                  platform: Optional[str] = None, busy: Optional[bool] = None) -> dict:
+        """Katılan bilgisayar soruyor: 'bana iş var mı?'. Aynı zamanda varlık sinyalidir."""
+        if self.network != "team":
+            return {"team_mode": False, "task": None,
+                    "message": "Master ekip modunda değil; panelde sağ üstten 'Ekip' seçilmeli."}
+        member = self.pool.touch(name, model, ip=ip, platform=platform)
+        payload, from_queue = self.pool.next_for(member["name"], busy=busy)
+        if payload is not None and from_queue:
+            self.events.add("assign", f"TASK_ASSIGN → {MEMBER_PREFIX}{member['name']}: "
+                                      f"{payload.get('title') or payload.get('category')} (sıradan)",
+                            agent=MEMBER_PREFIX + member["name"], category=payload.get("category"),
+                            task_id=payload.get("task_id"))
+            self._unsynced[payload["task_id"]] = member["name"]
+            self._sync_pool_routing()
+        return {"team_mode": True, "name": member["name"], "agent_name": MEMBER_PREFIX + member["name"],
+                "task": payload}
+
+    def pool_leave(self, name: str) -> None:
+        self.pool.leave(name)
+
+    # ---------- bu panelin ekibe katılması (pool_worker.py) ----------
+    def join_status(self, refresh: bool = False) -> dict:
+        """'Ekibe katıl' kartı: IP, cihaz adı, Ollama modelleri (20 sn önbellek) + durum."""
+        import pool_worker
+        cached = getattr(self, "_join_defaults", None)
+        if refresh or cached is None or time.monotonic() - cached[0] > 20:
+            port = (urlparse(self.master_url).port if self.master_url else None) or 8000
+            cached = self._join_defaults = (time.monotonic(), pool_worker.join_defaults(port))
+        status = self.pool_worker.status() if self.pool_worker else {"active": False}
+        return {**cached[1], **status}
+
+    def join_team(self, master_url: str, name: str, model: str) -> dict:
+        from pool_worker import PoolWorker
+        defaults = self.join_status()  # Ollama'nın bulunduğu adres (WSL'de Windows olabilir)
+        worker = PoolWorker(master_url, name, model, events=self.events,
+                            ollama_url=defaults.get("ollama_url"))  # ValueError: eksik bilgi
+        if self.pool_worker is not None:
+            self.pool_worker.stop()
+        self.pool_worker = worker
+        self.pool_worker.start()
+        self.events.add("system", f"Bu bilgisayar ekibe katıldı: {self.pool_worker.agent_name} "
+                                  f"({model}) → {master_url}")
+        return self.join_status()
+
+    def leave_team(self) -> dict:
+        if self.pool_worker is not None:
+            self.pool_worker.stop()
+            self.events.add("system", "Bu bilgisayar ekipten ayrıldı")
+            self.pool_worker = None
+        return self.join_status()
+
+    # ---------- ağ modu (yerel / Tailscale) ----------
+    def _build_in_progress(self) -> bool:
+        if self._distributing:
+            return True
+        with self._connect() as conn:
+            row = conn.execute("SELECT COUNT(*) FROM tasks WHERE status IN ('pending', 'in_progress')"
+                               ).fetchone()
+        return bool(row and row[0])
+
+    def set_network(self, mode: str) -> dict:
+        """Ajanların nerede çalıştığını değiştirir. Artık uzakta olan yerel ajanlar
+        durdurulur, yerelde olması gerekenler başlatılır; sonra hepsi yoklanır."""
+        if mode not in NETWORK_MODES:
+            raise ValueError(f"Bilinmeyen ağ modu: {mode} (local, team ya da tailscale)")
+        if mode == self.network:
+            return self.network_info()
+        if self._build_in_progress():
+            raise RuntimeError("Yapım sürerken ağ değiştirilemez. Bitmesini bekleyin "
+                               "ya da Demo'yu sıfırlayın.")
+        new = dict(self.network_endpoints[mode])
+        for name in list(self.local):
+            if urlparse(new.get(name, "")).hostname not in LOCAL_HOSTS:
+                self.local.pop(name).stop()
+                self.events.add("system", f"{name} bu bilgisayarda durduruldu "
+                                          f"(artık {new.get(name)})", agent=name)
+        changed = [n for n in set(self.endpoints) | set(new) if self.endpoints.get(n) != new.get(n)]
+        self.endpoints = new
+        self._clients = {}  # eski adreslerle gönderen istemciler kullanılmasın
+        for name in changed:
+            self.status.pop(name, None)
+            self.last_seen.pop(name, None)
+        dropped = [n for n in changed if n not in new]  # ör. ekip modunda sabit ajan yok
+        if dropped:
+            with self._connect() as conn:
+                for name in dropped:
+                    update_status(conn, name, "offline")
+        self.network = mode
+        label = {"tailscale": "Tailscale (sabit ajan adresleri)",
+                 "team": "Ekip (katılan bilgisayarlar)"}.get(mode, "Yerel (bu bilgisayar)")
+        self.events.add("system", f"Ağ modu: {label}")
+        self.start_local_agents()
+        self.poll_once()
+        return self.network_info()
+
+    def network_info(self, panel_port: Optional[int] = None) -> dict:
+        """Panelde gösterilecek ağ bilgisi ve uzak ajan sahiplerinin çalıştıracağı komutlar."""
+        port = panel_port or (urlparse(self.master_url).port if self.master_url else None) or 8000
+        detected = detect_tailscale_ip()
+        ip = detected or config.PANEL_TAILSCALE_IP
+        panel_url = f"http://{ip}:{port}"
+        rows = self._agent_rows()
+        agents = []
+        for name, url in self.network_endpoints["tailscale"].items():
+            category, model = rows.get(name, (None, None))
+            model = model or _assigned_models().get(name)
+            remote = urlparse(url).hostname not in LOCAL_HOSTS
+            agents.append({
+                "agent_name": name, "category": category, "model": model,
+                "endpoint": url, "remote": remote,
+                "command": (f"python3 worker-agents/common/agent_server.py --name {name} "
+                            f"--category {category} --port {urlparse(url).port} "
+                            f"--model {model} --master-url {panel_url}") if remote else None,
+            })
+        return {
+            "mode": self.network,
+            "modes": ["local", "team"] + (["tailscale"] if self.network == "tailscale" else []),
+            "pool": self.pool.snapshot(),
+            "tailscale_ip": detected,
+            "configured_ip": config.PANEL_TAILSCALE_IP,
+            "panel_url": panel_url,
+            "agents": agents,
+        }
+
     def clear_queues(self) -> int:
         cleared = 0
         for local in self.local.values():
@@ -220,23 +514,393 @@ class ControlCenter:
                     self.status[name] = status
                     label = {"online": "çevrimiçi", "busy": "meşgul", "offline": "çevrimdışı"}[status]
                     self.events.add("status", f"HEARTBEAT {name}: {label}", agent=name, status=status)
+        self.check_lost_agents()
         return dict(self.status)
+
+    # ---------- S4-05: hata türü ve ipucu ----------
+    def _hint(self, failure_type: str, agent: Optional[str]) -> str:
+        """Paneldeki "ne yapmalı" cümlesi; ajan adı ve modeliyle (ör. ollama pull gemma3:4b)."""
+        text = hint_for(failure_type)
+        model = self._agent_rows().get(agent, (None, None))[1] if agent else None
+        if model:
+            text = text.replace("<model>", model)
+        if agent:
+            text = text.replace("ajanın bilgisayarında", f"{agent} bilgisayarında")
+        return text
+
+    def _record_failure_type(self, conn, task_row: int, failure_type: str, agent: Optional[str]) -> str:
+        """Hata türünü task_routing ve task_results'a yazar; hata mesajının başına
+        [tür] ve sonuna ipucu ekler (panel bu mesajı adımın altında gösterir)."""
+        hint = self._hint(failure_type, agent)
+        mark_failure_type(conn, task_row, failure_type)
+        conn.execute(
+            """UPDATE task_routing SET error_message = '[' || ? || '] ' ||
+                      COALESCE(error_message, '') || ' — ' || ?
+               WHERE id = (SELECT MAX(id) FROM task_routing WHERE task_id = ?)""",
+            (failure_type, hint, task_row))
+        try:
+            conn.execute(
+                """UPDATE task_results SET failure_type = ?,
+                          error_message = '[' || ? || '] ' || COALESCE(error_message, '') || ' — ' || ?
+                   WHERE id = (SELECT MAX(id) FROM task_results WHERE task_id = ?)""",
+                (failure_type, failure_type, hint, task_row))
+        except sqlite3.OperationalError:  # task_results'ta failure_type sütunu yoksa
+            pass
+        return hint
+
+    def check_lost_agents(self) -> list[dict]:
+        """Görev tutan ajan art arda 3 yoklamada çevrimdışıysa zaman aşımını (15 dk)
+        beklemeden görevi agent_offline sayar; bağımlıları da failed olur (S3-07)."""
+        with self._connect() as conn:
+            holding = holding_tasks(conn)
+            lost = self.offline_tracker.observe(self.status, {h["agent_name"] for h in holding})
+            # Yanlış alarm olmasın: yoklama 1,5 sn'de zaman aşımına uğrar ve Windows'ta
+            # "localhost" isteği bazen ~2 sn sürer. Kayıp ilan etmeden önce uzun süreli
+            # bir heartbeat daha denenir; ajan cevap verirse kayıp sayılmaz.
+            lost = [name for name in lost
+                    if check_agent(self.endpoints.get(name, ""), timeout=5) == "offline"]
+            if not lost:
+                return []
+            failed = fail_offline(conn, holding, lost)
+            for item in failed:
+                item["hint"] = self._record_failure_type(conn, item["task_row"], AGENT_OFFLINE,
+                                                         item["agent_name"])
+                item["retry"] = self._plan_retry(conn, item["task_row"], AGENT_OFFLINE)
+                item["blocked"] = [] if item["retry"] else _fail_dependents(conn, item["task_row"])
+            conn.commit()
+        for item in failed:
+            self._report_failure(item["category"], AGENT_OFFLINE, item["hint"], item["retry"],
+                                 item["blocked"], item["agent_name"], item["task_id"])
+        return failed
+
+    # ---------- S4-05: yeniden deneme ----------
+    def _plan_retry(self, conn, task_row: int, failure_type: str) -> Optional[dict]:
+        """Geçici hata ve hak varsa görevi aynı ajana yeniden göndermeyi planlar."""
+        used = retries_used(conn, task_row)
+        if not is_transient(failure_type) or used >= self.max_retries:
+            return None
+        delay = backoff_delay(used + 1, self.retry_backoff)
+        planned = schedule_retry(conn, task_row, failure_type, delay)
+        if planned is None:
+            return None
+        return {**planned, "no": used + 1, "max": self.max_retries, "delay": delay}
+
+    def _report_failure(self, category, failure_type, hint, retry, blocked, agent, task_id) -> None:
+        if retry:
+            self.events.add("retry", f"{category} [{failure_type}]: {agent} ajanına "
+                                     f"{int(retry['delay'])} sn sonra yeniden gönderilecek "
+                                     f"({retry['no']}/{retry['max']}) — {hint}",
+                            agent=agent, task_id=task_id, failure_type=failure_type, hint=hint)
+            return
+        why = " (yeniden deneme hakkı bitti)" if is_transient(failure_type) else ""
+        tail = f"; {len(blocked)} bağımlı görev çalıştırılmayacak" if blocked else ""
+        self.events.add("error", f"{category} başarısız [{failure_type}]{why}: {hint}{tail}",
+                        agent=agent, task_id=task_id, failure_type=failure_type, hint=hint)
+
+    def process_retries(self) -> list[dict]:
+        """Zamanı gelen yeniden denemeleri aynı ajana gönderir. Ajan hâlâ kapalıysa
+        bu da başarısız bir deneme sayılır (agent_offline)."""
+        with self._connect() as conn:
+            due = due_retries(conn)
+        if not due:
+            return []
+        # Ajan görevi çok hızlı bitirirse (ör. Ollama hâlâ kapalı) sonucu, gönderim DB'ye
+        # "sent" yazılmadan gelebilir; dağıtım sürüyor sayılınca sonuç bekletilip sonra işlenir.
+        self._begin_distributing()
+        try:
+            return self._send_retries(due)
+        finally:
+            self._finish_distributing()
+
+    def _send_retries(self, due: list) -> list[dict]:
+        done = []
+        for item in due:
+            try:
+                # Ekip modunda görev, onu yapan bilgisayara değil yine havuza gider: o an
+                # boşta olan en uygun bilgisayar alır (kapanan bilgisayarı beklemez)
+                target = POOL_AGENT if is_pool_agent(item["agent_name"]) else item["agent_name"]
+                ok = bool(self._client_for(item["requirement_id"]).send(target, item["payload"]))
+                error = "" if ok else "Gönderim başarısız oldu"
+            except Exception as exc:
+                ok, error = False, f"{item['agent_name']} ajanına ulaşılamadı: {exc}"
+            with self._connect() as conn:
+                if ok:
+                    mark_retry_sent(conn, item["routing_id"])
+                    conn.commit()
+                    self._sync_pool_routing()
+                    self.events.add("retry", f"{item['category']} görevi {item['agent_name']} "
+                                             "ajanına yeniden gönderildi",
+                                    agent=item["agent_name"], task_id=item["task_id"])
+                    self.status.pop(item["agent_name"], None)
+                    done.append({**item, "ok": True})
+                    continue
+                conn.execute("UPDATE task_routing SET error_message = ? WHERE id = ?",
+                             (error, item["routing_id"]))
+                hint = self._record_failure_type(conn, item["task_row"], AGENT_OFFLINE,
+                                                 item["agent_name"])
+                retry = self._plan_retry(conn, item["task_row"], AGENT_OFFLINE)
+                blocked = []
+                if not retry:
+                    conn.execute("UPDATE task_routing SET dispatch_status = 'failed' WHERE id = ?",
+                                 (item["routing_id"],))
+                    conn.execute("UPDATE tasks SET status = 'failed' WHERE id = ?", (item["task_row"],))
+                    blocked = _fail_dependents(conn, item["task_row"])
+                conn.commit()
+            self._report_failure(item["category"], AGENT_OFFLINE, hint, retry, blocked,
+                                 item["agent_name"], item["task_id"])
+            done.append({**item, "ok": False, "error": error})
+        return done
 
     def start_polling(self) -> None:
         def loop():
             while not self._stop.is_set():
                 try:
                     self.poll_once()
+                    self.check_timeouts()
+                    self.process_retries()
                 except Exception as exc:  # izleme döngüsü hiçbir hatada durmasın
                     logger.warning("Heartbeat yoklaması başarısız: %s", exc)
                 self._stop.wait(self.poll_interval)
         self._poller = threading.Thread(target=loop, daemon=True)
         self._poller.start()
 
+    # ---------- görev sonuçları (S3-05) ----------
+    def handle_result(self, message: dict) -> dict:
+        """POST /api/results ile gelen TASK_RESULT'ı işler ve mesaj akışına ekler.
+        Hatalı mesajda protocol.ProtocolError / result_receiver.ResultError fırlatır.
+
+        Ajan görevi çok hızlı bitirirse (ör. Ollama kapalı) sonucu, Master görevleri
+        DB'ye yazmadan gelebilir. Dağıtım sürerken bilinmeyen (ya da gönderimi henüz
+        kaydedilmemiş bekleyen) görevin sonucu bekletilir ve kayıt bitince işlenir."""
+        try:
+            return self._record_result(message)
+        except ResultError as exc:
+            if exc.status != 404 and not exc.not_yet_sent:
+                raise
+            with self._early_lock:
+                if self._distributing:
+                    self._early_results.append(message)
+                    return {"recorded": False, "queued": True, "task_id": message.get("task_id"),
+                            "reason": "Dağıtım sürüyor; sonuç görev kaydedilince işlenecek"}
+            return self._record_result(message)  # bu arada kaydedilmiş olabilir
+
+    def _record_result(self, message: dict) -> dict:
+        with self._result_lock:
+            info = self._record_result_locked(message)
+        # Ajanları yoklamak ağ isteğidir (uzak ajan kapalıysa her biri saniyeler sürer);
+        # kilidin dışında yapılır ki aynı anda gelen diğer sonuç beklemesin.
+        if info.get("dispatched"):
+            self.poll_once()
+        return info
+
+    def _record_result_locked(self, message: dict) -> dict:
+        self._sync_pool_routing()  # ekipten gelen sonuç, ataması DB'ye yazılmadan gelmiş olabilir
+        with self._connect() as conn:
+            info = receive_result(conn, message)
+        agent, category = info["agent_name"], info["category"]
+        if not info["recorded"]:
+            self.events.add("system", f"TASK_RESULT ← {agent}: {category} için {info['reason']}",
+                            agent=agent, task_id=info["task_id"])
+        elif info["status"] == "done":
+            text = info["summary"] or (", ".join(info["files"]) or "çıktı yok")
+            self.events.add("result", f"TASK_RESULT ← {agent}: {category} tamamlandı ({text})",
+                            agent=agent, task_id=info["task_id"], status="done",
+                            files=info["files"], duration_ms=info["duration_ms"])
+        else:
+            failure_type = message.get("failure_type") or classify_failure(info["error"], category)
+            info["failure_type"] = failure_type
+            self.events.add("result", f"TASK_RESULT ← {agent}: {category} başarısız "
+                                      f"[{failure_type}]: {info['error']}",
+                            agent=agent, task_id=info["task_id"], status="failed",
+                            duration_ms=info["duration_ms"], failure_type=failure_type,
+                            hint=self._hint(failure_type, agent))
+        # Görev bitti: ajanın gerçek durumu (kuyruk boşsa online) bir sonraki yoklamada
+        # DB'ye yeniden yazılsın. DB'deki "busy" başka bir süreçten (main.py) gelmiş olabilir.
+        self.status.pop(agent, None)
+        if info["recorded"] and str(agent).startswith(MEMBER_PREFIX):
+            self.pool.complete(agent, info["task_id"], info["status"] == "done")
+        if info["recorded"]:
+            ft = info.get("failure_type")
+            row, will_retry = None, False
+            if ft:  # S4-05: geçici hata ve hak varsa bağımlılar failed olmasın
+                with self._connect() as conn:
+                    row = conn.execute("SELECT id FROM tasks WHERE task_id = ?",
+                                       (info["task_id"],)).fetchone()
+                    will_retry = bool(row) and is_transient(ft) and \
+                        retries_used(conn, row[0]) < self.max_retries
+            info["dispatched"] = self._continue_chain(message, info, fail_dependents=not will_retry)
+            if ft and row:  # sonuç kaydedildikten sonra türü yaz, gerekirse yeniden dene
+                with self._connect() as conn:
+                    hint = self._record_failure_type(conn, row[0], ft, agent)
+                    retry = self._plan_retry(conn, row[0], ft) if will_retry else None
+                    conn.commit()
+                info["retry"] = retry
+                # yeniden denenecekse ya da hak bittiyse / kalıcı hataysa: tür + ipucu panele
+                self._report_failure(category, ft, hint, retry, info.get("blocked", []),
+                                     agent, info["task_id"])
+            self._write_project(info["requirement_id"], result_info=info)
+        return info
+
+    # ---------- S3-06 / S4-01: proje klasörü ve yerel git geçmişi ----------
+    def _write_project(self, requirement_id, result_info: Optional[dict] = None) -> Optional[dict]:
+        if requirement_id is None:
+            return None
+        try:
+            with self._connect() as conn:
+                written = write_project(conn, requirement_id, self.projects_dir)
+                req_text, task_title = "", ""
+                if written and result_info:
+                    req_row = conn.execute(
+                        "SELECT requirement_text FROM requirements WHERE id = ?", (int(requirement_id),)
+                    ).fetchone()
+                    req_text = req_row[0] if req_row else ""
+                    if result_info.get("task_id"):
+                        task_row = conn.execute(
+                            "SELECT title FROM tasks WHERE task_id = ?", (result_info["task_id"],)
+                        ).fetchone()
+                        task_title = task_row[0] if task_row else ""
+        except OSError as exc:
+            self.events.add("error", f"Proje klasörü yazılamadı: {exc}")
+            return None
+        if written and result_info:
+            repo_res = commit_project_files(
+                requirement_id,
+                agent_name=result_info.get("agent_name", ""),
+                category=result_info.get("category", ""),
+                paths=written["files"],
+                title=task_title,
+                task_id=result_info.get("task_id"),
+                requirement_text=req_text,
+                base_dir=self.projects_dir,
+            )
+            if repo_res.get("commit"):
+                written["commit"] = repo_res["commit"]
+        return written
+
+    def _requirement_id(self, requirement_id=None) -> int:
+        with self._connect() as conn:
+            if requirement_id is None:
+                row = conn.execute("SELECT MAX(id) FROM requirements").fetchone()
+            else:
+                row = conn.execute("SELECT id FROM requirements WHERE id = ?",
+                                   (int(requirement_id),)).fetchone()
+        if not row or row[0] is None:
+            raise KeyError("Gereksinim bulunamadı")
+        return int(row[0])
+
+    def project_info(self, requirement_id) -> dict:
+        target = project_dir(self.projects_dir, requirement_id)
+        files = project_files(self.projects_dir, requirement_id)
+        summary = repo_summary(requirement_id, base_dir=self.projects_dir)
+        info = {"path": str(target) if files else None, "files": sorted(files),
+                "commits": summary["commits"]}
+        if self.github is not None:
+            from github_publisher import repo_record
+            with self._connect() as conn:
+                info["github"] = repo_record(conn, requirement_id)
+        return info
+
+    def project_archive(self, requirement_id=None) -> tuple:
+        req_id = self._requirement_id(requirement_id)
+        self._write_project(req_id)
+        data = project_zip(self.projects_dir, req_id)
+        if data is None:
+            raise KeyError("Bu yapımda dosya üretilmedi")
+        return req_id, data
+
+    def publish_github(self, requirement_id=None) -> dict:
+        """Gereksinimin proje klasörünü kullanıcının GitHub hesabına gönderir."""
+        if self.github is None:
+            raise RuntimeError("GitHub bağlantısı bu panelde etkin değil")
+        req_id = self._requirement_id(requirement_id)
+        self._write_project(req_id)
+        files = project_files(self.projects_dir, req_id)
+        with self._connect() as conn:
+            progress = requirement_progress(conn, req_id)
+            steps = "\n".join(f"- {s['label']}: {s['status']} ({s['agent'] or '-'}, {s['model'] or '-'})"
+                              for s in progress["steps"])
+            message = (f"CM6453 yapım #{req_id}: {progress['done']}/{progress['total']} adım tamamlandı"
+                       f"\n\n{progress['requirement']['text'][:500]}\n\n{steps}")
+            result = self.github.publish(conn, req_id, progress["requirement"]["text"], files, message)
+        action = "yeni repo açıldı" if result["created"] else "repoya yeni commit gönderildi"
+        self.events.add("system", f"GitHub: {result['full_name']} — {action} ({result['files']} dosya)")
+        return result
+
+    def _client_for(self, requirement_id) -> "_LoggingClient":
+        client = self._clients.get(requirement_id)
+        if client is None:  # ör. sistem yeniden başlatıldıktan sonra gelen sonuç
+            client = _LoggingClient(self.events, self.endpoints, timeout=config.DISPATCH_TIMEOUT,
+                                    pool_assign=self._pool_assign)
+        return client
+
+    def _continue_chain(self, message: dict, info: dict, fail_dependents: bool = True) -> list:
+        """S3-07: sonucu task_results'a yazar; başarısızsa bekleyen bağımlı görevleri
+        failed yapar, başarılıysa sırası gelen görevleri önceki çıktılarla gönderir."""
+        self._begin_distributing()
+        try:
+            with self._connect() as conn:
+                saved = save_and_dispatch_ready(conn, message,
+                                                send=self._client_for(info["requirement_id"]),
+                                                fail_dependents=fail_dependents)
+            self._sync_pool_routing()
+        finally:
+            self._finish_distributing()
+        info["blocked"] = saved["blocked"]
+        if saved["blocked"] and not info.get("failure_type"):  # türlü hata _report_failure ile yazılır
+            self.events.add("error", f"{info['category']} başarısız olduğu için "
+                                     f"{len(saved['blocked'])} bağımlı görev çalıştırılmayacak",
+                            task_id=info["task_id"])
+        for item in saved["dispatched"]:
+            if item["send_status"] == "sent":
+                self.events.add("run", f"Sıra {item['category']} görevinde: önceki çıktılarla "
+                                       f"{item['agent_name']} ajanına gönderildi",
+                                agent=item["agent_name"], task_id=item["task_id"])
+            else:
+                self.events.add("error", f"{item['category']} görevi gönderilemedi: {item['error']}",
+                                agent=item["agent_name"], task_id=item["task_id"])
+        return saved["dispatched"]
+
+    def _begin_distributing(self) -> None:
+        with self._early_lock:
+            self._distributing += 1
+
+    def _finish_distributing(self) -> None:
+        with self._early_lock:
+            self._distributing -= 1
+            if self._distributing:
+                return  # başka bir gönderim sürüyor; erken sonuçları o bitince işle
+            early, self._early_results = self._early_results, []
+        for message in early:
+            try:
+                self._record_result(message)
+            except Exception as exc:  # bilinmeyen / hatalı sonuç diğerlerini engellemesin
+                self.events.add("error", f"Erken gelen sonuç işlenemedi ({message.get('task_id')}): {exc}",
+                                agent=message.get("agent_name"))
+
+    def check_timeouts(self) -> list[dict]:
+        with self._connect() as conn:
+            expired = expire_overdue(conn, self.task_timeout)
+            for item in expired:  # S3-07: zaman aşımına uğrayanı bekleyenler de failed olur
+                row = conn.execute("SELECT id FROM tasks WHERE task_id = ?",
+                                   (item["task_id"],)).fetchone()
+                if row:
+                    # S4-05: hata türü + ipucu; hak varsa aynı ajana yeniden gönderilir
+                    item["hint"] = self._record_failure_type(conn, row[0], TIMEOUT,
+                                                             item["agent_name"])
+                    item["retry"] = self._plan_retry(conn, row[0], TIMEOUT)
+                    item["blocked"] = [] if item["retry"] else _fail_dependents(conn, row[0])
+            if expired:
+                conn.commit()
+        for item in expired:
+            self._report_failure(item["category"], TIMEOUT, item.get("hint", ""), item.get("retry"),
+                                 item.get("blocked", []), item["agent_name"], item["task_id"])
+        return expired
+
     # ---------- LLM ----------
     def llm_status(self) -> dict:
         from llm_client import OllamaClient
-        client = OllamaClient(model=config.MASTER_MODEL, base_url=config.OLLAMA_HOST)
+        client = OllamaClient(model=config.MASTER_MODEL, base_url=config.OLLAMA_HOST,
+                              think=getattr(config, "OLLAMA_THINK", None))
         return {"ollama": client.health_check(), "model": config.MASTER_MODEL}
 
     def _make_llm(self, mode: str):
@@ -245,7 +909,8 @@ class ControlCenter:
         if mode == "ollama":
             from llm_client import OllamaClient
             return OllamaClient(model=config.MASTER_MODEL, base_url=config.OLLAMA_HOST,
-                                timeout=config.OLLAMA_TIMEOUT)
+                                timeout=config.OLLAMA_TIMEOUT,
+                                think=getattr(config, "OLLAMA_THINK", None))
         from main import MockLLM
         return MockLLM()
 
@@ -261,23 +926,45 @@ class ControlCenter:
         try:
             llm_label = "Ollama" if mode == "ollama" else "sahte LLM"
             self.events.add("run", f"Yeni gereksinim alındı ({llm_label}): {text[:80]}")
+            team = self.network == "team"
+            if team and not self.pool.has_active():
+                raise RuntimeError("Ekipte aktif bilgisayar yok. Ekip arkadaşları kendi panellerindeki "
+                                   "'Ekibe katıl' kartından modellerini seçip Aktif et'e basmalı.")
             tasks = break_down(self._make_llm(mode), text)
             self.events.add("run", f"Gereksinim {len(tasks)} alt göreve bölündü")
-            client = _LoggingClient(self.events, self.endpoints, timeout=config.DISPATCH_TIMEOUT)
-            with self._connect() as conn:
-                result = distribute(conn, text, tasks, send=client, endpoints=self.endpoints,
-                                    config=config)
+            # S3-05: ajan görevi çalıştırırken gereksinimi ve LLM modunu bilsin
+            client = _LoggingClient(self.events, self.endpoints, timeout=config.DISPATCH_TIMEOUT,
+                                    context={"requirement": text, "llm": mode},
+                                    pool_assign=self._pool_assign)
+            self._begin_distributing()
+            try:
+                with self._connect() as conn:
+                    if team:
+                        self._ensure_pool_agent(conn)
+                        candidates = [{"agent_id": POOL_AGENT, "category": None, "status": "online",
+                                       "skills": self.pool.best_skills()}]
+                        result = distribute(conn, text, tasks, send=client, endpoints=None,
+                                            refresh=False, config=config, agents=candidates)
+                    else:
+                        result = distribute(conn, text, tasks, send=client, endpoints=self.endpoints,
+                                            config=config)
+                self._clients[result["requirement_id"]] = client
+                self._sync_pool_routing()
+            finally:
+                self._finish_distributing()
             for route in result["routes"]:
                 if route["target_agent"] is None:
                     self.events.add("error", f"{route['task'].task_type} görevi gönderilemedi: "
                                              "müsait ajan yok (kapalı veya meşgul)")
             self.poll_once()
             self.events.add("run", f"Dağıtım bitti: {result['sent']} gönderildi, "
+                                   f"{result.get('waiting', 0)} bağımlılık bekliyor, "
                                    f"{result['failed']} başarısız")
             return {
                 "requirement_id": result["requirement_id"],
                 "llm": mode,
                 "sent": result["sent"],
+                "waiting": result.get("waiting", 0),
                 "failed": result["failed"],
                 "duration_ms": int((time.monotonic() - started) * 1000),
                 "routes": [self._route_view(t, r) for t, r in zip(tasks, result["routes"])],
@@ -299,6 +986,7 @@ class ControlCenter:
                            for c in (selection.candidates if selection else [])],
             "status": route["send_status"],
             "error": route["error"],
+            "waiting_for": route.get("waiting_for") or [],
         }
 
     def reset(self) -> dict:
@@ -317,3 +1005,10 @@ class ControlCenter:
         self._stop.set()
         for local in self.local.values():
             local.stop()
+        for server in self.extra_listeners.values():
+            server.shutdown()
+            server.server_close()
+        self.extra_listeners.clear()
+        if self.pool_worker is not None:
+            self.pool_worker.stop()
+            self.pool_worker = None

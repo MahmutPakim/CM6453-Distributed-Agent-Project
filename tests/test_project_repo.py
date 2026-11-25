@@ -5,17 +5,18 @@ import threading
 import pytest
 
 import project_repo
-from project_repo import (ProjectRepoError, init_project, project_dir,
-                          project_summary, save_task_files)
+from project_repo import (ProjectRepoError, commit_project_files, init_project,
+                          project_dir, project_summary, save_task_files)
 
 needs_git = pytest.mark.skipif(not project_repo.git_available(), reason="git kurulu değil")
 
-# Bir çalıştırmada dört ajanın sonucu (bağımlılık sırasıyla)
+# Bir çalıştırmada beş ajanın sonucu (bağımlılık sırasıyla, S4-02 integration dahil)
 RESULTS = [
     ("agent_esra", "database", {"database/schema.sql": "CREATE TABLE books (id INTEGER);"}),
     ("agent_merve", "backend", {"backend/app.py": "print('api')\n"}),
     ("agent_melisa", "frontend", {"frontend/index.html": "<html></html>"}),
-    ("agent_okan", "testing", {"tests/test_app.py": "def test_ok():\n    assert True\n"}),
+    ("agent_okan", "testing", {"testing/test_app.py": "def test_ok():\n    assert True\n"}),
+    ("agent_ilayda", "integration", {"integration/report.md": "# Entegrasyon Raporu\nTamam.\n"}),
 ]
 
 
@@ -29,7 +30,7 @@ def test_init_project_klasor_yapisini_kurar(tmp_path):
     info = init_project(1, "Online kütüphane", base_dir=tmp_path)
     path = tmp_path / "1"
     assert info["path"] == str(path)
-    for folder in ("database", "backend", "frontend", "tests"):
+    for folder in ("database", "backend", "frontend", "testing", "integration"):
         assert (path / folder).is_dir()
 
 
@@ -52,13 +53,21 @@ def test_dort_ajan_sonucu_dort_dosya_ve_dort_commit(tmp_path):
 
     summary = project_summary(7, base_dir=tmp_path)
     assert summary["files"] == ["backend/app.py", "database/schema.sql",
-                                "frontend/index.html", "tests/test_app.py"]
+                                "frontend/index.html", "integration/report.md",
+                                "testing/test_app.py"]
     assert [c["author"] for c in summary["commits"]] == [r[0] for r in RESULTS]
     assert summary["commits"][0]["message"] == "database: database görevi"
     # yazar ajan, commit'i atan Master
     log = _git_log(tmp_path / "7")
     assert log[1] == ["agent_merve", "agent_merve@cm6453.local", "Master Agent"]
     assert (tmp_path / "7" / "backend" / "app.py").read_text(encoding="utf-8") == "print('api')\n"
+
+
+@needs_git
+def test_testing_ajani_tests_klasorune_de_yazabilir(tmp_path):
+    res = save_task_files(9, "agent_okan", "testing", {"tests/test_legacy.py": "assert True\n"},
+                          base_dir=tmp_path)
+    assert res["commit"] and res["paths"] == ["tests/test_legacy.py"]
 
 
 @needs_git
@@ -147,7 +156,7 @@ def test_ayni_anda_gelen_sonuclar_sirayla_commitlenir(tmp_path):
     for t in threads:
         t.join()
     assert errors == []
-    assert len(project_summary(5, base_dir=tmp_path)["commits"]) == 4
+    assert len(project_summary(5, base_dir=tmp_path)["commits"]) == len(RESULTS)
 
 
 @needs_git
@@ -192,3 +201,66 @@ def test_olmayan_proje_ozeti(tmp_path):
 def test_varsayilan_klasor_configten_gelir():
     from shared import config
     assert project_dir(1) == config.PROJECTS_DIR / "1"
+
+
+@needs_git
+def test_commit_project_files_mevcut_dosyalari_ajan_adina_commitler(tmp_path):
+    target = tmp_path / "12"
+    (target / "backend").mkdir(parents=True)
+    (target / "backend" / "app.py").write_text("print('ok')\n", encoding="utf-8")
+    (target / "README.md").write_text("# Proje\n", encoding="utf-8")
+
+    res = commit_project_files(12, "agent_merve", "backend",
+                               ["backend/app.py", "README.md", "../evil.py"],
+                               title="Backend API", task_id="t-1",
+                               requirement_text="Kütüphane", base_dir=tmp_path)
+    assert res["commit"] and res["warning"] is None
+    assert res["paths"] == ["backend/app.py", "README.md"]
+    summary = project_summary(12, base_dir=tmp_path)
+    assert len(summary["commits"]) == 1
+    assert summary["commits"][0]["author"] == "agent_merve"
+    assert summary["commits"][0]["message"] == "backend: Backend API"
+
+
+@needs_git
+def test_control_center_sonuc_gelince_yerel_git_commiti_atar(tmp_path):
+    """ControlCenter._record_result -> write_project + project_repo commit + project_info."""
+    import copy
+    import sqlite3
+    from pathlib import Path
+    from control_center import ControlCenter
+    from db_writer import save_run
+    from dispatcher import dispatch
+    from shared.protocol import make_task_result
+    from task_dependencies import add_dependencies
+
+    root = Path(__file__).resolve().parent.parent
+    schema = (root / "worker-agents" / "database-agent" / "db" / "schema.sql").read_text(encoding="utf-8")
+    db_path = tmp_path / "agents.db"
+    with sqlite3.connect(db_path) as conn:
+        conn.executescript(schema)
+        conn.execute("PRAGMA foreign_keys = ON")
+        w = {"coding": 0.4, "reasoning": 0.4, "context": 0.2}
+        tasks = add_dependencies(copy.deepcopy([
+            {"category": "database", "title": "Şema", "description": "x", "priority": 1, "weights": w},
+            {"category": "backend", "title": "API", "description": "x", "priority": 2, "weights": w},
+        ]))
+        routes = dispatch(tasks)
+        save_run(conn, "Online kütüphane sistemi", tasks, routes)
+        conn.commit()
+
+    cc = ControlCenter(db_path, projects_dir=tmp_path / "projects", master_url="http://127.0.0.1:8000")
+    cc._client_for = lambda requirement_id: (lambda agent, payload: True)
+    cc.poll_once = lambda: {}
+
+    db_route = next(r for r in routes if r["task"].task_type == "database")
+    cc._record_result(make_task_result(
+        db_route["task"].task_id, db_route["target_agent"], "done",
+        files={"database/schema.sql": "CREATE TABLE books (id INTEGER);"},
+    ))
+    info = cc.project_info(1)
+    assert "database/schema.sql" in info["files"]
+    assert len(info["commits"]) == 1
+    assert info["commits"][0]["author"] == db_route["target_agent"]
+    assert info["commits"][0]["message"] == "database: Şema"
+    cc.shutdown()

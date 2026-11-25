@@ -3,12 +3,37 @@ Common configuration
 Responsible: ...
 """
 
-# Ollama settings
-OLLAMA_HOST = "http://localhost:11434"
+import os
+
+
+def _ollama_url(value: str) -> str:
+    """OLLAMA_HOST ortam değişkenini adrese çevirir: "192.168.176.1" →
+    "http://192.168.176.1:11434". Ollama sunucusunun kendi ayarı olan "0.0.0.0"
+    (her yerden dinle) bu bilgisayar demektir."""
+    value = (value or "").strip().rstrip("/")
+    if not value:
+        return "http://127.0.0.1:11434"
+    if "://" not in value:
+        value = "http://" + value
+    scheme, rest = value.split("://", 1)
+    host = rest.split("/", 1)[0]
+    if host.startswith("0.0.0.0"):
+        host = "127.0.0.1" + host[len("0.0.0.0"):]
+    if ":" not in host.split("]")[-1]:
+        host += ":11434"
+    return f"{scheme}://{host}"
+
+
+# Ollama settings: varsayılan bu bilgisayar (127.0.0.1, "localhost" değil: Windows'ta localhost
+# önce IPv6 (::1) denenir; yalnızca IPv4'te dinleyen Ollama'ya her bağlantı ~2 sn gecikir);
+# OLLAMA_HOST ortam değişkeniyle değiştirilebilir
+# (ör. WSL'de Ollama Windows'taysa: export OLLAMA_HOST=http://192.168.176.1:11434)
+OLLAMA_HOST = _ollama_url(os.environ.get("OLLAMA_HOST", ""))
 DEFAULT_MODEL = "llama3.2"
 
 # Master Agent settings (S1-05)
-MASTER_MODEL = "qwen2.5-coder:3b"  # 7b alternatifi: "qwen2.5-coder:7b"
+MASTER_MODEL = "qwen3.5:4b"  # model değerlendirmesinde Master için önerilen (S2-02)
+OLLAMA_THINK = False  # qwen3.5 düşünme modu kapalı; None verilirse Ollama varsayılanı kullanılır
 OLLAMA_TIMEOUT = 120  # seconds, LLM isteği zaman aşımı
 MIN_REQUIREMENT_LENGTH = 10  # karakter, temizlenmiş gereksinim için alt sınır
 
@@ -21,6 +46,10 @@ REDIS_DB = 0
 HEARTBEAT_INTERVAL = 30  # seconds
 TASK_TIMEOUT = 900  # 15 minutes
 
+# S4-05: geçici hatalarda (Ollama kapalı, ajan kapandı, zaman aşımı) aynı ajana yeniden deneme
+MAX_TASK_RETRIES = 3        # en fazla kaç kez
+RETRY_BACKOFF_SECONDS = 10  # ilk bekleme; her denemede ikiye katlanır (10, 20, 40 sn)
+
 # Task queue names
 TASK_QUEUE = "task_queue"
 RESULT_QUEUE = "result_queue"
@@ -30,19 +59,48 @@ from pathlib import Path as _Path
 
 DB_PATH = _Path(__file__).resolve().parent.parent / "worker-agents" / "database-agent" / "db" / "agents.db"
 
-# Paylaşılan proje deposu (S3-06): ajanların ürettiği kod her gereksinim için
-# PROJECTS_DIR/<requirement_id>/ altına yazılır ve git commit'i olarak saklanır.
+# Paylaşılan proje deposu (S3-06 / S4-01): her yapımın ürettiği dosyalar
+# projects/<requirement_id>/ klasörüne yazılır ve yerel git geçmişiyle saklanır (ana git'e girmez).
 PROJECTS_DIR = _Path(__file__).resolve().parent.parent / "projects"
+
+# Üretilen projeyi kullanıcının kendi GitHub hesabına gönderme (panelde "GitHub ile giriş").
+# Client ID gizli değildir (GitHub giriş adresinde açıkça görünür); device flow client
+# secret kullanmaz. Token yalnızca paneli çalıştıran bilgisayarda, sunucunun belleğinde durur.
+GITHUB_CLIENT_ID = "Ov23li07kQhBlcxGheoM"
+GITHUB_SCOPE = "public_repo"          # yalnızca herkese açık repolar
+GITHUB_REPO_PREFIX = "cm6453-"
+GITHUB_TOPIC = "cm6453-generated"
 
 # Worker agent adresleri (S2-05 / S2-08)
 # Anahtar = agents tablosundaki agent_name, değer = ajanın agent_server.py adresi.
-# Tek bilgisayarda demo için localhost; ekipte her ajan kendi bilgisayarında
-# çalışacaksa localhost yerine o kişinin Tailscale IP'si yazılır
-# (ör. "http://100.64.12.34:8101").
+# Tek bilgisayarda demo için bu bilgisayar (127.0.0.1); ekipte her ajan kendi bilgisayarında
+# çalışacaksa o kişinin Tailscale IP'si yazılır (ör. "http://100.64.12.34:8101").
+# "localhost" yazılmaz: Windows'ta her istek önce IPv6'yı dener ve ~2 sn gecikir; panel
+# ajanları sürekli yokladığı için sonuç işleme yavaşlar (bkz. OLLAMA_HOST).
 AGENT_ENDPOINTS = {
-    "agent_melisa": "http://localhost:8101",  # frontend
-    "agent_merve": "http://localhost:8102",   # backend
-    "agent_esra": "http://localhost:8103",    # database
-    "agent_okan": "http://localhost:8104",    # testing
+    "agent_melisa": "http://127.0.0.1:8101",  # frontend
+    "agent_merve": "http://127.0.0.1:8102",   # backend
+    "agent_esra": "http://127.0.0.1:8103",    # database
+    "agent_okan": "http://127.0.0.1:8104",    # testing
+    "agent_ilayda": "http://127.0.0.1:8105",  # integration (S4-02)
 }
+
+# Ekip Tailscale ağında çalışırken (python3 start.py --tailscale) kullanılan adresler.
+# Her ajan kendi bilgisayarında worker-agents/common/agent_server.py ile çalışır;
+# kurulum: docs/tailscale-setup.md. IP'ler Tailscale uygulamasındaki "Devices" listesinden.
+PANEL_TAILSCALE_IP = "100.76.63.71"  # turgay-macbook-air: paneli (start.py) çalıştıran bilgisayar
+TAILSCALE_ENDPOINTS = {
+    "agent_melisa": "http://100.99.166.16:8101",   # agent-melisa      frontend
+    "agent_merve": "http://100.113.97.119:8102",   # laptop-9r1nmj0p   backend
+    "agent_esra": "http://100.108.87.80:8103",     # esra              database
+    # Okan'ın cihazı henüz Tailscale'de yok; o katılana kadar testing ajanı
+    # paneli çalıştıran bilgisayarda başlar. Katılınca IP'sini yazın.
+    "agent_okan": "http://127.0.0.1:8104",         # testing
+    "agent_ilayda": "http://100.113.61.18:8105",   # ilayda            integration (S4-02)
+}
+
 DISPATCH_TIMEOUT = 10  # seconds, ajana görev gönderme zaman aşımı
+
+# S3-07: görev bağımlılıkları. True ise bağımlı görev (ör. backend), bağımlı
+# olduğu görev (ör. database) "done" olarak kaydedilmeden ajana gönderilmez.
+ENFORCE_TASK_DEPENDENCIES = True
