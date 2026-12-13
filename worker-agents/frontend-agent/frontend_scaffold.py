@@ -55,6 +55,44 @@ def _messages(contract: dict) -> dict:
     return {e["id"]: e["message"] for e in contract["errors"]}
 
 
+EMPTY_WORDS = re.compile(r"required|empty|blank|missing|trim|cannot be|zorunlu|boş", re.I)
+
+
+def empty_messages(contract: dict, ep: dict) -> list:
+    """Boş (zorunlu) alanda gösterilecek mesajlar: sözleşmedeki 400 hatalarından, 'when' ya da mesajında
+    boş/zorunlu geçenler. Önceden yalnızca mesajında 'required' geçenler alınıyordu; belge "Book name
+    cannot be empty." deyince liste boş kaldı, model 'Title is required' uydurdu (SLMS, 13 Ara 2026)."""
+    by_id = {e["id"]: e for e in contract["errors"]}
+    out = []
+    for h in ep["errors"]:
+        e = by_id.get(h)
+        if e and e["status"] == 400 and EMPTY_WORDS.search(f"{e.get('when', '')} {e['message']}") \
+                and not re.search(r"json|too long|longer|characters|at most|fewer", e["message"], re.I):
+            out.append(e["message"])
+    return out
+
+
+THROW_MESSAGE = re.compile(r"""throw\s+new\s+Error\(\s*(['"`])(.*?)\1\s*\)""")
+
+
+def fix_required_messages(code: str, contract: dict) -> str:
+    """Modelin yazdığı form okuma fonksiyonunda boş alan için uydurduğu mesajı ('Title is required')
+    sözleşmedeki mesajla değiştirir; kabul testleri mesajı birebir arıyor."""
+    allowed = []
+    for ep in contract["endpoints"]:
+        if ep.get("action") == "create" and not ep.get("reuse"):
+            allowed += [m for m in empty_messages(contract, ep) if m not in allowed]
+    if not allowed:
+        return code
+
+    def swap(m):
+        text = m.group(2)
+        if text in allowed or not re.search(r"required|empty|blank|missing|enter|fill|cannot", text, re.I):
+            return m.group(0)
+        return "throw new Error(" + json.dumps(allowed[0], ensure_ascii=False) + ")"
+    return THROW_MESSAGE.sub(swap, code)
+
+
 def function_specs(contract: dict) -> list:
     """Modelin yazacağı fonksiyonlar: [{name, part, entity, kind, doc}]."""
     msg = _messages(contract)
@@ -78,10 +116,7 @@ def function_specs(contract: dict) -> list:
                                 for f in ent["fields"] if f.get("references")) + ".")]
                              if any(f.get("references") for f in ent["fields"]) else [])})
         elif ep["action"] == "create":
-            checks = []
-            for h in ep["errors"]:
-                if h in msg and "required" in msg[h].lower():
-                    checks.append(msg[h])
+            checks = empty_messages(contract, ep)
             inputs = ", ".join(f"#{kebab(ent['singular'])}-{kebab(f['name'])}" for f in ent["fields"])
             out.append({"name": f"read{c}Form", "part": ep["part"], "entity": ent["name"], "kind": "form",
                         "args": "", "doc": [

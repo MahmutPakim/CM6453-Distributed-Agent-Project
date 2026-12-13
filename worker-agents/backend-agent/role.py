@@ -633,6 +633,15 @@ def _check_roundtrip(port: int, code: str, endpoints: list) -> Optional[str]:
                     f"{json.dumps(created, ensure_ascii=False)[:80]}). INSERT satır döndürmez: "
                     "cur = conn.execute(INSERT ...); sonra conn.execute(\"SELECT ... WHERE id = ?\", "
                     "(cur.lastrowid,)).fetchone() ile kaydı al ve row_to_dict ile döndür")
+        changed = [k for k, v in body.items() if isinstance(v, str) and isinstance(created.get(k), str)
+                   and created[k] != v and created[k].lower() == v.lower()]
+        if changed:   # tam deneme 20261213 (SLMS): 'aynı ad var mı' kuralı için title.lower() kaydedildi,
+            # "Clean Code" → "clean code"; AC-1, AC-5 ve 3 test başarısız oldu
+            return (f"POST {path} gönderilen {', '.join(changed)} değerinin BÜYÜK/küçük harflerini değiştirdi "
+                    f"(gönderilen {json.dumps({k: body[k] for k in changed}, ensure_ascii=False)}, kaydedilen "
+                    f"{json.dumps({k: created[k] for k in changed}, ensure_ascii=False)}). Değeri olduğu gibi "
+                    "sakla (yalnızca baştaki/sondaki boşluk kırpılır); büyük/küçük harf farkını yok saymak "
+                    "gerekiyorsa yalnızca SELECT'te karşılaştır: WHERE lower(title) = lower(?)")
         try:
             n_before, n_after = len(_rows(json.loads(before[1] or b"[]"))), len(_rows(json.loads(after[1] or b"[]")))
         except (ValueError, TypeError):

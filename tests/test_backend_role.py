@@ -610,3 +610,16 @@ def test_roundtrip_reference_record_does_not_collide_with_unique_fields():
     first = role._sample_body(code, "members")
     assert role._sample_body(code, "members", variant=1) != first
     assert role._sample_body(code, "members", variant=1)["email"] == "deneme1@example.com"
+
+
+def test_kaydedilen_metnin_buyuk_kucuk_harfi_degismemeli():
+    """13 Ara 2026 (SLMS): 'aynı ad var mı' kuralı için backend title.lower() kaydetti, "Clean Code"
+    "clean code" oldu. Metin olduğu gibi saklanmalı; küçültme yalnızca karşılaştırmada olur."""
+    bad = GOOD_APP.replace('self._json(201, {"id": cur.lastrowid})',
+                           'self._json(201, {"id": cur.lastrowid, "title": data["title"].lower()})')
+    assert bad != GOOD_APP
+    error = role.smoke_test(bad, role.parse_endpoints(bad))
+    assert error and "BÜYÜK/küçük" in error and "lower(title) = lower(?)" in error
+    good = GOOD_APP.replace('self._json(201, {"id": cur.lastrowid})',
+                            'self._json(201, {"id": cur.lastrowid, "title": data["title"]})')
+    assert role.smoke_test(good, role.parse_endpoints(good)) is None

@@ -94,7 +94,9 @@ def function_specs(contract: dict) -> list:
             if r["entity"] == ep["entity"] and r["action"] == ep["action"]:
                 e = _err(contract, r["error_id"])
                 lines.append(f"Rule {r['id']}: {r['rule']} -> check with a SELECT before writing; if broken "
-                             f"return fail({e['status']}, \"{e['message']}\").")
+                             f"return fail({e['status']}, \"{e['message']}\"). Store values EXACTLY as sent "
+                             "(only trimmed); if the rule ignores upper/lower case, compare in the SELECT only "
+                             "(WHERE lower(col) = lower(?)); never lower() the value you INSERT or return.")
         out.append({"name": name, "args": ARGS[ep["action"]], "endpoint": ep, "entity": ent["name"],
                     "part": ep["part"], "doc": lines})
     return out

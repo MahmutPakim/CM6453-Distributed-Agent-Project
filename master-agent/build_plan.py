@@ -530,8 +530,21 @@ def exact_message(message, requirement: str) -> str:
     if not msg.endswith(".") and msg + "." in req:
         return msg + "."
     if msg in req:
-        return msg
+        return _whole_message(msg, req)
     return msg[:-1] if msg.endswith(".") and msg[:-1] in req else ""
+
+
+def _whole_message(msg: str, req: str) -> str:
+    """Model mesajı yarım yazdıysa ("Book name cannot be") ve gereksinimde tırnak içinde tam cümlesi
+    varsa ("Book name cannot be empty.") tam cümle döner (9 Ara 2026: API hata mesajı yarım kalıyordu)."""
+    if msg.endswith("."):
+        return msg
+    for m in re.finditer(re.escape(msg), req):
+        if m.start() and req[m.start() - 1] in "\"'`":
+            tail = re.match(r"[^\"'`|\n.]{0,120}\.?", req[m.end():]).group(0)
+            if tail.strip():
+                return (msg + tail).strip()
+    return msg
 
 
 def _said(token: str, requirement: str, *forms: str) -> bool:
@@ -570,6 +583,141 @@ def list_options(op: dict, fields: list, requirement: str) -> dict:
     if extra:
         out["extra"] = extra
     return out
+
+
+API_ERROR_ROW = re.compile(r'\|\s*([^|\n]+?)\s*\|\s*`?(\d{3})[^|\n]*\|[^|\n]*"error"\s*:\s*"([^"\n]+)"')
+
+
+def requirement_facts(result: dict, requirement: str) -> dict:
+    """Gereksinimde açıkça yazan API ayrıntılarını koddan okur, modelin kaçırdığını tamamlar.
+    Model aynı belgede bir seferinde ?search= ve {count, books} yazıp ötekinde yazmadı, 409 kuralını
+    mesajsız bıraktı (SLMS, API uyumu 25/100). Yalnızca belgede AYNEN geçenler eklenir: hata tablosu
+    satırları, ?param=, {"count": n, "items": [...]}, GET /api/<tablo>/<yol>, "alphabetical"."""
+    if not requirement or not result or "rules" not in result or "list_options" not in result:
+        return result
+    req = _plain(requirement)
+    paths = {m.group(1) for m in re.finditer(r"/api/([A-Za-z_]\w*)", req)} - {"x"}
+    _drop_unlisted_tables(result, paths)
+    if len(paths) == 1 and len(result["entities"]) == 1:   # tek tablo: ad API adresindeki ad olmalı
+        _rename_entity(result, next(iter(result["entities"])), next(iter(paths)))
+    entities = result["entities"]
+    creates = [o["entity"] for o in result["operations"] if o["action"] == "create"]
+
+    def entity_at(pos: int) -> Optional[str]:
+        names = [m.group(1) for m in re.finditer(r"/api/(\w+)", req[:pos])]
+        if names and names[-1] in entities:
+            return names[-1]
+        return creates[0] if len(creates) == 1 else None
+
+    for row in API_ERROR_ROW.finditer(req):
+        label, status, message = row.group(1), int(row.group(2)), row.group(3).strip()
+        entity = entity_at(row.start())
+        if status < 400 or entity not in entities or entity not in creates:
+            continue
+        message = exact_message(message, requirement)
+        if not message:
+            continue
+        low = f"{label} {message}".lower()
+        if status == 409 or re.search(r"duplicate|already|exist|unique|same", low):
+            _duplicate_rule(result, entity, message, req)
+            continue
+        key = "required" if re.search(r"empty|blank|required|missing", low) else \
+            "too_long" if re.search(r"long|characters|fewer|max|length", low) else None
+        text_fields = [f for f in entities[entity] if f["type"] == "TEXT"]
+        field = next((f for f in text_fields if f.get("required") or f.get("max_length")), None) \
+            or (text_fields[0] if text_fields else None)
+        if key and field:
+            field.setdefault("messages", {})[key] = message
+    dup = {r["error"] for r in result["rules"]}
+    for fields in entities.values():   # kopya kaydı mesajı alan mesajı olarak da yazılmış olabilir
+        for f in fields:
+            for k in [k for k, v in (f.get("messages") or {}).items() if v in dup]:
+                del f["messages"][k]
+            if "messages" in f and not f["messages"]:
+                del f["messages"]
+    for entity in [e for e in entities if (e, "list") in {(o["entity"], o["action"]) for o in result["operations"]}
+                   and (not paths or e in paths)]:
+        found = _list_facts(entity, entities[entity], requirement)
+        if found:
+            current = result["list_options"].setdefault(entity, {})
+            for k, v in found.items():
+                current.setdefault(k, v)
+    return result
+
+
+def _drop_unlisted_tables(result: dict, paths: set) -> None:
+    """Belge REST adreslerini yazıyorsa ve model onlarda olmayan tablo uydurduysa (loans, members:
+    belgede yalnızca 'kapsam dışı'nda geçiyor) o tablo atılır; adreslerdeki tablolara bağlananlar kalır."""
+    ents = result["entities"]
+    keep = {e for e in ents if e in paths}
+    if not keep or keep == set(ents):
+        return
+    for e in list(keep):
+        for f in ents[e]:
+            m = re.fullmatch(r"(\w+)_id", f["name"])
+            if m:
+                keep |= {x for x in ents if x in (m.group(1), m.group(1) + "s") or result["singulars"].get(x) == m.group(1)}
+    for gone in [e for e in ents if e not in keep]:
+        del ents[gone]
+        for key in ("singulars", "sources", "list_options"):
+            result[key].pop(gone, None)
+    result["operations"][:] = [o for o in result["operations"] if o["entity"] in ents]
+    result["rules"][:] = [r for r in result["rules"] if r["entity"] in ents]
+
+
+def _rename_entity(result: dict, old: str, new: str) -> None:
+    """Model tabloya kendi adını verdiyse ("books_searched") API adresindeki ada çevirir."""
+    new = ident(new)
+    if not new or new == old:
+        return
+    for key in ("entities", "singulars", "sources", "list_options"):
+        if old in result.get(key, {}):
+            result[key][new] = result[key].pop(old)
+    for item in result["operations"] + result["rules"]:
+        if item.get("entity") == old:
+            item["entity"] = new
+    result["singulars"].pop(new, None)
+
+
+def _duplicate_rule(result: dict, entity: str, message: str, req: str) -> None:
+    """Aynı kaydın ikinci kez eklenmesini yasaklayan kural (409): cümle belgeden alınır ("case-
+    insensitive" gibi ayrıntı kaybolmasın); model kuralı yazdıysa hata mesajı ve cümle düzeltilir."""
+    rules = result["rules"]
+    sentence = next((re.sub(r"^[|\s]*(?:[A-Z]{1,4}-\d+\s*\|\s*)?", "", x.strip())
+                     for x in re.split(r"(?<=[.])\s+", req)
+                     if re.search(r"already exist|duplicate", x, re.I) and len(x) < 200), "")
+    for r in rules:
+        if r["entity"] == entity and r["action"] == "create" and REAL_RULE.search(r["rule"]):
+            r["error"] = message
+            r["rule"] = sentence or r["rule"]
+            return
+    rules.insert(0, {"entity": entity, "action": "create", "error": message,
+                     "rule": sentence or "A record with the same value must not be added twice."})
+    del rules[5:]
+
+
+def _list_facts(entity: str, fields: list, requirement: str) -> dict:
+    """GET /api/<tablo> için belgede yazan arama parametresi, sıralama, {sayı, liste} sarmalı ve
+    /recent gibi ek adresler. list_options belgede geçip geçmediğini yine denetler."""
+    req = _plain(requirement)
+    op = {}
+    m = re.search(r"/api/" + re.escape(entity) + r"\?(\w+)=", req)
+    if m:
+        op["query_param"] = m.group(1)
+    text = next((f["name"] for f in fields if f["type"] == "TEXT" and f.get("required")), None) \
+        or next((f["name"] for f in fields if f["type"] == "TEXT"), None)
+    if text:
+        op["sort_by"] = text
+    w = re.search(r'"(\w+)"\s*:\s*\d+\s*,\s*"(\w+)"\s*:\s*\[', req)
+    if w:
+        op["count_key"], op["items_key"] = w.group(1), w.group(2)
+    extra = []
+    for e in re.finditer(r"GET\s+/api/" + re.escape(entity) + r"/([A-Za-z_]\w*)", req):
+        limit = re.search(r"(\d+)\s+most recent", req[e.end():e.end() + 400])
+        extra.append({"path": e.group(1), "limit": limit.group(1) if limit else 0})
+    if extra:
+        op["extra_lists"] = extra
+    return list_options(op, fields, requirement) if op else {}
 
 
 REAL_RULE = re.compile(r"already exist|duplicate|unique|\bsame\b|twice|zaten|aynı|tekrar|at most \d+ (?!char)|"
@@ -712,9 +860,10 @@ def parse_analysis(raw, requirement: str = "") -> Optional[dict]:
                           "error": exact_message(r.get("error"), requirement)
                           or " ".join(str(r.get("error") or "Not allowed").split())[:120]})
     app = " ".join(str(data.get("app_name") or "").split())[:40]
-    return {"entities": entities, "operations": ops, "rules": rules[:5], "app_name": app,
+    result = {"entities": entities, "operations": ops, "rules": rules[:5], "app_name": app,
             "singulars": singulars, "sources": {e: sources.get(e, "") for e in entities},
             "list_options": {e: o for e, o in list_opts.items() if (e, "list") in {(x["entity"], x["action"]) for x in ops}}}
+    return requirement_facts(result, requirement)
 
 
 def features_from(analysis: dict, max_features: int = MAX_FEATURES) -> list:

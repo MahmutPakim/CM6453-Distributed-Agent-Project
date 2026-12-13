@@ -340,3 +340,20 @@ def test_sablonun_api_yardimcisi_govdesiz_cevabi_ve_hatayi_karsilar():
     """Gerçek tarayıcı denemesi: silmeden sonra gövdesiz cevapta res.json() hata verdi."""
     assert "await res.text()" in role.TEMPLATE and "if (!res.ok) throw" in role.TEMPLATE
     assert "only through the api() helper" in role.build_prompt({"title": "x"}, {})
+
+
+def test_bos_alan_mesaji_sozlesmeden_gelir_model_uydurursa_duzeltilir():
+    """13 Ara 2026 (SLMS): belge "Book name cannot be empty." dedi, mesajda 'required' geçmediği için
+    liste boş kaldı ve model 'Title is required' yazdı (AC-2 başarısız)."""
+    fs = role.frontend_scaffold
+    contract = {"errors": [
+        {"id": "H1", "status": 400, "when": "body is not JSON", "message": "Invalid JSON"},
+        {"id": "H2", "status": 400, "when": "title is missing or empty after trimming",
+         "message": "Book name cannot be empty."},
+        {"id": "H3", "status": 400, "when": "title is longer than 200 characters",
+         "message": "Book name must be 200 characters or fewer."}],
+        "endpoints": [{"action": "create", "errors": ["H1", "H2", "H3"], "reuse": False}]}
+    assert fs.empty_messages(contract, contract["endpoints"][0]) == ["Book name cannot be empty."]
+    code = "function readBookForm() { if (!t) { throw new Error('Title is required'); } throw new Error('Other'); }"
+    fixed = fs.fix_required_messages(code, contract)
+    assert 'throw new Error("Book name cannot be empty.")' in fixed and "throw new Error('Other')" in fixed

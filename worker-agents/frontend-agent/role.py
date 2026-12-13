@@ -557,6 +557,8 @@ def run_page_functions(task: dict, context: dict, llm: Any, contract: dict, trie
                 break
             funcs, problem = frontend_scaffold.extract_functions(raw, names)
             if problem is None:
+                funcs = frontend_scaffold.fix_required_messages(funcs, contract)
+            if problem is None:
                 check = validate(frontend_scaffold.assemble(contract, "\n\n".join(done_code + [funcs])), context)
                 problem = None if check.ok else check.reason
             if problem is None:

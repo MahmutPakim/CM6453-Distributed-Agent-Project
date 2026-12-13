@@ -475,7 +475,7 @@ def render_backend(c: dict) -> str:
                              "`res.json()` breaks).")
             for r in c["rules"]:
                 if r["entity"] == ep["entity"] and r["action"] == ep["action"]:
-                    lines.append(f"- {r['id']}: {r['rule']} → {r['error_id']} (check with a SELECT before writing).")
+                    lines.append(f"- {r['id']}: {r['rule']} → {r['error_id']} (check with a SELECT before writing; store values exactly as sent, compare with lower(col) = lower(?) only in the SELECT).")
         lines.append("")
     lines += ["## Always",
               "- Every answer goes through `send_json` (`Content-Type`, `Access-Control-Allow-Origin: *`).",
