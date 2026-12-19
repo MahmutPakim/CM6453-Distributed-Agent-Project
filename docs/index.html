@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Platform — Distributed multi-agent software builder</title>
+<meta name="description" content="A Master Agent splits a software requirement into subtasks and sends each one to the best-suited local LLM agent. The agents write, review, test and integrate the code into a runnable project.">
+<meta property="og:title" content="Agent Platform — write the requirement, the agent team writes the software">
+<meta property="og:description" content="Distributed, local, multi-agent software generation with Ollama, measured agent selection and built-in code review.">
+<meta property="og:image" content="assets/poster.jpg">
+<style>
+  :root{
+    --navy:#070a1a; --navy2:#0f1433; --card:#111735; --line:rgba(255,255,255,.08);
+    --text:#e8ebf7; --muted:#9aa3c4; --violet:#7c5cff; --blue:#3ba7ff; --cyan:#2de2e6;
+    --db:#22a565; --be:#7d47e8; --fe:#3b6cf6; --te:#e9852b; --rv:#9b5cff; --in:#e2445c;
+    --grad:linear-gradient(120deg,#7c5cff 0%,#3ba7ff 55%,#2de2e6 100%);
+    --mono:"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--navy);color:var(--text);
+    font-family:"Inter","SF Pro Display",-apple-system,"Segoe UI","Helvetica Neue",Arial,sans-serif;
+    line-height:1.6;-webkit-font-smoothing:antialiased}
+  a{color:var(--blue);text-decoration:none} a:hover{text-decoration:underline}
+  code,.mono{font-family:var(--mono);font-size:.9em}
+  .wrap{max-width:1140px;margin:0 auto;padding:0 24px}
+  .bg{position:fixed;inset:0;z-index:-1;pointer-events:none;
+    background:
+      radial-gradient(800px 500px at 85% -10%,rgba(124,92,255,.28),transparent 60%),
+      radial-gradient(700px 500px at -10% 70%,rgba(45,226,230,.12),transparent 60%),
+      linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px) 0 0/48px 48px,
+      linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px) 0 0/48px 48px}
+
+  /* nav */
+  nav{position:sticky;top:0;z-index:10;backdrop-filter:blur(14px);background:rgba(7,10,26,.72);border-bottom:1px solid var(--line)}
+  nav .wrap{display:flex;align-items:center;gap:24px;height:62px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;color:var(--text)}
+  .logo{width:30px;height:30px;border-radius:9px;background:var(--grad);display:grid;place-items:center}
+  .logo::after{content:"";width:11px;height:11px;background:#fff;transform:rotate(45deg);border-radius:2px}
+  nav .links{margin-left:auto;display:flex;gap:22px;font-size:14px}
+  nav .links a{color:var(--muted)} nav .links a:hover{color:var(--text);text-decoration:none}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:12px;font-weight:600;font-size:15px;border:1px solid var(--line);color:var(--text);background:rgba(255,255,255,.04)}
+  .btn:hover{text-decoration:none;border-color:rgba(255,255,255,.25)}
+  .btn.primary{background:var(--grad);border:0;color:#fff}
+  nav .btn{padding:7px 14px;font-size:13px}
+
+  /* hero */
+  header{padding:72px 0 40px}
+  .eyebrow{font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:var(--violet);font-weight:700}
+  h1{font-size:clamp(38px,6vw,68px);line-height:1.04;letter-spacing:-.03em;margin:14px 0 18px}
+  .g{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .lead{font-size:19px;color:var(--muted);max-width:640px;margin:0 0 28px}
+  .cta{display:flex;flex-wrap:wrap;gap:12px}
+  .chips{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px}
+  .chip{font-size:13px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid var(--line);color:var(--muted)}
+
+  .video{margin-top:48px;border-radius:18px;overflow:hidden;border:1px solid rgba(124,92,255,.35);
+    box-shadow:0 40px 120px -30px rgba(124,92,255,.45);background:#000;aspect-ratio:16/9}
+  .video video{display:block;width:100%;height:100%}
+  .vnote{font-size:13px;color:var(--muted);margin-top:10px;text-align:center}
+
+  section{padding:80px 0;border-top:1px solid var(--line)}
+  h2{font-size:clamp(28px,4vw,42px);letter-spacing:-.02em;line-height:1.12;margin:10px 0 14px}
+  .sub{color:var(--muted);max-width:700px;margin:0 0 40px;font-size:17px}
+
+  /* stats */
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:56px}
+  .stat{padding:20px;border-radius:16px;background:rgba(255,255,255,.035);border:1px solid var(--line)}
+  .stat b{display:block;font-size:32px;letter-spacing:-.02em}
+  .stat span{font-size:13px;color:var(--muted)}
+
+  /* features */
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .card{padding:24px;border-radius:16px;background:var(--card);border:1px solid var(--line)}
+  .card .ic{font-size:26px} .card h3{margin:10px 0 6px;font-size:18px} .card p{margin:0;color:var(--muted);font-size:15px}
+
+  /* pipeline */
+  .pipe{display:grid;grid-template-columns:.9fr auto 1fr auto 2.1fr auto .9fr;align-items:center;gap:14px}
+  .node{padding:18px;border-radius:14px;background:var(--card);border:1px solid var(--line);text-align:center}
+  .node small{display:block;color:var(--muted);font-size:12.5px;margin-top:4px}
+  .node.master{border-color:rgba(124,92,255,.6);box-shadow:0 0 40px -10px rgba(124,92,255,.6)}
+  .arrow{color:var(--muted);font-size:22px}
+  .agents{display:grid;gap:8px}
+  .ag{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-size:14px}
+  .ag i{width:10px;height:10px;border-radius:50%;flex:none}
+  .ag{white-space:nowrap}
+  .ag small{color:var(--muted);margin-left:auto;font-size:12px;text-align:right;white-space:normal}
+  .review{margin-top:14px;padding:12px 16px;border-radius:12px;border:1px dashed rgba(155,92,255,.6);color:var(--muted);font-size:14px;text-align:center}
+  .proto{display:flex;flex-wrap:wrap;gap:8px;margin-top:24px;justify-content:center}
+  .proto code{padding:5px 10px;border-radius:8px;background:rgba(59,167,255,.1);color:var(--blue);border:1px solid rgba(59,167,255,.25)}
+
+  /* split */
+  .split{display:grid;grid-template-columns:1fr 1.15fr;gap:48px;align-items:center}
+  .shot{border-radius:14px;overflow:hidden;border:1px solid var(--line);box-shadow:0 30px 80px -30px rgba(0,0,0,.8);background:#fff}
+  .shot img{display:block;width:100%}
+  ul.ticks{list-style:none;padding:0;margin:0;display:grid;gap:12px}
+  ul.ticks li{padding-left:28px;position:relative;color:var(--muted)}
+  ul.ticks li b{color:var(--text)}
+  ul.ticks li::before{content:"";position:absolute;left:0;top:7px;width:14px;height:14px;border-radius:4px;background:var(--grad)}
+  .bars{display:grid;gap:10px;margin-top:22px}
+  .bar{font-size:13px;color:var(--muted)} .bar div{height:8px;border-radius:99px;background:rgba(255,255,255,.07);margin-top:5px;overflow:hidden}
+  .bar div span{display:block;height:100%;background:var(--grad)}
+
+  pre.term{margin:0;padding:20px;border-radius:14px;background:#0a0e22;border:1px solid var(--line);font-family:var(--mono);font-size:13.5px;line-height:1.75;overflow:auto;color:#cfd6f5}
+  .ok{color:#33c27e} .warn{color:#f6a04d} .cm{color:#6b7499} .pr{color:var(--violet)}
+
+  /* gallery */
+  .gallery{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .gallery figure{margin:0;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:var(--card);cursor:zoom-in}
+  .gallery img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;object-position:top}
+  .gallery figcaption{padding:10px 14px;font-size:13.5px;color:var(--muted)}
+  dialog{border:0;padding:0;background:transparent;max-width:94vw}
+  dialog::backdrop{background:rgba(3,5,14,.88)}
+  dialog img{max-width:94vw;max-height:90vh;border-radius:12px;display:block}
+
+  /* specs */
+  table.spec{width:100%;border-collapse:collapse;font-size:15px}
+  table.spec td{padding:13px 0;border-bottom:1px solid var(--line);vertical-align:top}
+  table.spec td:first-child{width:170px;color:var(--muted)}
+
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .vertical{display:flex;gap:28px;align-items:center}
+  .vertical video{width:260px;border-radius:18px;border:1px solid var(--line);background:#000;flex:none}
+
+  footer{padding:48px 0 64px;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
+  footer .wrap{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between}
+
+  @media (max-width:900px){
+    nav .links{display:none}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .grid,.gallery,.two{grid-template-columns:1fr}
+    .split{grid-template-columns:1fr;gap:28px}
+    .pipe{grid-template-columns:1fr}.arrow{transform:rotate(90deg);justify-self:center}
+    .vertical{flex-direction:column}
+  }
+</style>
+</head>
+<body>
+<div class="bg"></div>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#"><span class="logo"></span>Agent Platform</a>
+    <div class="links">
+      <a href="#how">How it works</a>
+      <a href="#selection">Agent selection</a>
+      <a href="#build">Part-by-part build</a>
+      <a href="#team">Team mode</a>
+      <a href="#gallery">Screenshots</a>
+      <a href="#role">My role</a>
+    </div>
+    <a class="btn" href="https://github.com/MahmutPakim/CM6453-Distributed-Agent-Project">GitHub ↗</a>
+  </div>
+</nav>
+
+<header>
+  <div class="wrap">
+    <div class="eyebrow">Distributed · Local · Multi-agent</div>
+    <h1>Write the requirement.<br><span class="g">Your agent team</span> writes the software.</h1>
+    <p class="lead">A Master Agent splits a software requirement into subtasks and sends each one to the best-suited local LLM agent on the network. The agents write, review, test and integrate the code — the result is a runnable project you can download or push to GitHub.</p>
+    <div class="cta">
+      <a class="btn primary" href="#video">▶ Watch the intro</a>
+      <a class="btn" href="https://github.com/MahmutPakim/CM6453-Distributed-Agent-Project">View the code</a>
+      <a class="btn" href="katalog/Agent_Platform_Katalog.pdf">Catalogue (PDF)</a>
+    </div>
+    <div class="chips">
+      <span class="chip">🔒 100 % local models (Ollama)</span>
+      <span class="chip">⚡ One-command setup</span>
+      <span class="chip">🤝 Runs across team computers (Tailscale)</span>
+      <span class="chip">🎓 CM6453 Software Processes · 2026</span>
+    </div>
+
+    <div class="video" id="video">
+      <video controls preload="metadata" poster="assets/poster.jpg" playsinline>
+        <source src="tanitim-video/Agent_Platform_Tanitim_16x9.mp4" type="video/mp4">
+        Your browser cannot play this video. <a href="tanitim-video/Agent_Platform_Tanitim_16x9.mp4">Download it</a>.
+      </video>
+    </div>
+    <p class="vnote">36-second intro · Turkish voice-over</p>
+
+    <div class="stats">
+      <div class="stat"><b class="g">6</b><span>specialised agent roles</span></div>
+      <div class="stat"><b class="g">5</b><span>steps from requirement to project</span></div>
+      <div class="stat"><b class="g">4B–30B</b><span>local LLMs supported</span></div>
+      <div class="stat"><b class="g">1</b><span>command to start: <code>start.py</code></span></div>
+    </div>
+  </div>
+</header>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Why</div>
+    <h2>Not one model —<br>a specialised <span class="g">software team</span>.</h2>
+    <p class="sub">Asking one large model to “write me an app” gives scattered, untested, inconsistent code. Agent Platform divides the work the way a real team does: database, backend, UI and test specialists work in parallel, while review and integration agents guard quality.</p>
+    <div class="grid">
+      <div class="card"><div class="ic">🧠</div><h3>Smart task breakdown</h3><p>The requirement is analysed into tables, fields, operations and business rules, then turned into a shared contract every agent follows.</p></div>
+      <div class="card"><div class="ic">🎯</div><h3>Measured skills</h3><p>Each subtask goes to the idle model whose measured Coding, Reasoning and Context scores best fit the task.</p></div>
+      <div class="card"><div class="ic">🛡️</div><h3>Built-in quality</h3><p>Every step is reviewed for security holes and missing error handling; serious findings go back to the author agent.</p></div>
+      <div class="card"><div class="ic">🧩</div><h3>Part-by-part build</h3><p>The app grows one feature at a time, each compiled, started and tested before the next one is written.</p></div>
+      <div class="card"><div class="ic">♻️</div><h3>Self-healing flow</h3><p>If Ollama drops or a call times out, the task is retried or moved to another computer — no work is lost.</p></div>
+      <div class="card"><div class="ic">📦</div><h3>Runnable output</h3><p>A complete project folder with <code>run.py</code>, as a <code>.zip</code> or pushed to a new GitHub repository in one click.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <div class="eyebrow">How it works</div>
+    <h2>From requirement to running project,<br>in <span class="g">five steps</span>.</h2>
+    <p class="sub">The dependency order is kept: database → backend → frontend + tests → integration. Each agent works from the previous step's output.</p>
+    <div class="pipe">
+      <div class="node">📝<br><b>Requirement</b><small>a sentence or a .md / .txt document</small></div>
+      <div class="arrow">➜</div>
+      <div class="node master">👑<br><b>Master Agent</b><small>analysis · plan + contract · agent selection</small></div>
+      <div class="arrow">➜</div>
+      <div>
+        <div class="agents">
+          <div class="ag"><i style="background:var(--db)"></i>1 · Database<small>schema, relations, seed data</small></div>
+          <div class="ag"><i style="background:var(--be)"></i>2 · Backend<small>REST API, function by function</small></div>
+          <div class="ag"><i style="background:var(--fe)"></i>3 · Frontend<small>cards, forms, dark mode, mobile</small></div>
+          <div class="ag"><i style="background:var(--te)"></i>3 · Testing<small>contract + business-rule tests</small></div>
+          <div class="ag"><i style="background:var(--in)"></i>4 · Integration<small>do the parts fit?</small></div>
+        </div>
+        <div class="review">🛡️ Review Agent checks every step</div>
+      </div>
+      <div class="arrow">➜</div>
+      <div class="node">🚀<br><b>Your project</b><small>run.py · .zip · GitHub</small></div>
+    </div>
+    <div class="proto"><code>TASK_ASSIGN</code><code>TASK_ACK</code><code>TASK_RESULT</code><code>HEARTBEAT</code><span class="chip">every message is shown live in the dashboard</span></div>
+  </div>
+</section>
+
+<section id="selection">
+  <div class="wrap split">
+    <div>
+      <div class="eyebrow">Smart task distribution</div>
+      <h2>The right job,<br>for the <span class="g">right model</span>.</h2>
+      <p class="sub" style="margin-bottom:24px">Every local model is measured beforehand. Each subtask carries its own skill weights; the Master picks the agent that is idle right now and fits the task best.</p>
+      <ul class="ticks">
+        <li><b>Score-based selection</b> — the dashboard shows each agent's score and C/R/X bars.</li>
+        <li><b>Dependency aware</b> — “must finish first: backend” is handled automatically.</li>
+        <li><b>On / off</b> — no task is ever sent to an agent that is switched off.</li>
+        <li><b>Queue</b> — if no agent is idle the task waits; nothing gets lost.</li>
+      </ul>
+      <div class="bars">
+        <div class="bar">C · Coding<div><span style="width:89%"></span></div></div>
+        <div class="bar">R · Reasoning<div><span style="width:76%"></span></div></div>
+        <div class="bar">X · Context<div><span style="width:53%"></span></div></div>
+      </div>
+    </div>
+    <div class="shot"><img src="katalog/img/dash_tasks.jpg" alt="Subtasks with the selected agents and their scores" loading="lazy"></div>
+  </div>
+</section>
+
+<section id="build">
+  <div class="wrap split">
+    <div>
+      <div class="eyebrow">Part-by-part build</div>
+      <h2>Big results from<br><span class="g">small models</span>.</h2>
+      <p class="sub" style="margin-bottom:24px">Small local models write a short, focused piece far better than a whole file. So the platform grows the app feature by feature, and compiles, runs and tests each piece immediately.</p>
+      <ul class="ticks">
+        <li><b>Shared contract</b> — documents written <em>by code</em> from one analysis: API ids <code>E1…</code>, error texts <code>H1…</code>, UI ids <code>U1…</code>. They always agree.</li>
+        <li><b>Function by function</b> — the server skeleton, routing, CORS and transactions are generated; the model writes only the feature's function and sees earlier ones as signatures, like a C header.</li>
+        <li><b>Tests from the contract</b> — list, search, add, update, delete, field checks, invalid JSON and CORS tests are generated; the model writes only the business-rule tests.</li>
+        <li><b>Safe UI</b> — the model writes small display functions with no <code>innerHTML</code>, <code>eval</code> or API calls; a broken piece cannot take the page down.</li>
+      </ul>
+    </div>
+<pre class="term"><span class="cm"># a failing feature is fixed on its own</span>
+<span class="pr">feature</span> create_book   <span class="ok">✓ build ✓ API ✓ 24/24 tests</span>
+<span class="pr">feature</span> search_books  <span class="ok">✓ build ✓ API ✓ tests</span>
+<span class="pr">feature</span> loan_rules    <span class="warn">↻ fix round 1 → keeps last good</span>
+<span class="pr">review </span> security      <span class="ok">✓ approved</span>
+
+<span class="cm"># earlier features re-checked every step</span>
+<span class="cm"># plan: qwen3:30b-a3b on a DGX</span>
+<span class="cm"># code: qwen2.5-coder:7b on laptops</span></pre>
+  </div>
+</section>
+
+<section id="team">
+  <div class="wrap split">
+    <div class="shot"><img src="katalog/img/dash_top.jpg" alt="Dashboard: health, join team and requirement input" loading="lazy"></div>
+    <div>
+      <div class="eyebrow">Team mode</div>
+      <h2>Your team's computers,<br>as <span class="g">one machine</span>.</h2>
+      <p class="sub" style="margin-bottom:24px">One person picks “Team” and becomes the Master; everyone else runs <code>start.py</code> and clicks “Join team”. Tasks go to whichever computer is idle and has the best-fitting model.</p>
+      <ul class="ticks">
+        <li><b>Zero network setup</b> — the teammate's computer opens the connection and polls “any work for me?”; no firewall, port or WSL changes.</li>
+        <li><b>Discovery over Tailscale</b> — open teams on the network are listed automatically.</li>
+        <li><b>Fault tolerant</b> — if a computer drops out, its task moves to another one.</li>
+        <li><b>WSL friendly</b> — an Ollama running on Windows is found automatically.</li>
+      </ul>
+<pre class="term" style="margin-top:22px"><span class="cm"># Master</span>
+$ python3 start.py --ekip
+<span class="cm"># each teammate</span>
+$ python3 start.py   <span class="cm">→ “Ekibe katıl” → Aktif et</span></pre>
+    </div>
+  </div>
+</section>
+
+<section id="gallery">
+  <div class="wrap">
+    <div class="eyebrow">Screenshots</div>
+    <h2>Everything on <span class="g">one screen</span>.</h2>
+    <p class="sub">The dashboard, the live build and an app the agents generated end to end from a single requirement document — “Simple Library Management System”: database, REST API, UI, tests and a run script. Click to enlarge.</p>
+    <div class="gallery">
+      <figure><img src="katalog/img/dash_top.jpg" alt="Dashboard overview" loading="lazy"><figcaption>Dashboard: health, join team, requirement input</figcaption></figure>
+      <figure><img src="katalog/img/dark_build_crop.jpg" alt="Live build in dark theme" loading="lazy"><figcaption>Live build: progress, agent and review per step</figcaption></figure>
+      <figure><img src="katalog/img/dark_stream.jpg" alt="Live message stream" loading="lazy"><figcaption>Message stream between Master and agents</figcaption></figure>
+      <figure><img src="katalog/img/dash_tasks_table.jpg" alt="Task management table" loading="lazy"><figcaption>Task management with filters and timestamps</figcaption></figure>
+      <figure><img src="katalog/img/app_add.jpg" alt="Generated app: add book" loading="lazy"><figcaption>Generated app: add a book, with validation</figcaption></figure>
+      <figure><img src="katalog/img/app_search.jpg" alt="Generated app: search" loading="lazy"><figcaption>Generated app: case-insensitive search</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="eyebrow">Videos</div>
+    <h2>See it <span class="g">running</span>.</h2>
+    <div class="vertical">
+      <video controls preload="metadata" playsinline>
+        <source src="tanitim-video/Agent_Platform_Reklam_9x16.mp4" type="video/mp4">
+      </video>
+      <div>
+        <p class="sub" style="margin-bottom:20px">A vertical cut of the intro for Reels and Shorts, and two live demo recordings: both apps were built from a requirement document uploaded in the dashboard, planned on the university's RAIF DGX Spark (<code>qwen3:30b-a3b</code>) and written by the team's computers.</p>
+        <ul class="ticks">
+          <li><a href="https://github.com/TurgayBU/CM6453-Distributed-Agent-Project/releases/download/v1.1/library_system_demo.mp4"><b>Live demo — Simple Library Management System</b></a> <br>from the instructor's sample document</li>
+          <li><a href="https://github.com/TurgayBU/CM6453-Distributed-Agent-Project/releases/download/v1.1/movie_watchlist_demo.mp4"><b>Live demo — Simple Movie Watchlist</b></a> <br>a similar document in different wording</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap two">
+    <div>
+      <div class="eyebrow">Technical specs</div>
+      <h2>Light, open, <span class="g">portable</span>.</h2>
+      <table class="spec">
+        <tr><td>Core</td><td>Python 3 · HTTP control plane · SQLite (tasks, routing, results, agent status)</td></tr>
+        <tr><td>Models</td><td>Local LLMs via Ollama: <code>qwen3.5:9b-q8_0</code> for the Master, <code>qwen2.5-coder:7b</code> for agents; optional <code>qwen3:30b-a3b</code> on a DGX for planning</td></tr>
+        <tr><td>Agent roles</td><td>Database · Backend · Frontend · Testing · Integration · Code Review</td></tr>
+        <tr><td>Network</td><td>Single computer, or team mode over Tailscale with a pull-based work pool</td></tr>
+        <tr><td>Hardware</td><td>Teammate: 8 GB RAM (7B coder) · Master: 16 GB</td></tr>
+        <tr><td>Platforms</td><td>macOS · Linux · Windows (WSL)</td></tr>
+        <tr><td>Quality</td><td>pytest suite with a mock-LLM mode that needs no Ollama</td></tr>
+        <tr><td>License</td><td>MIT</td></tr>
+      </table>
+    </div>
+    <div>
+      <div class="eyebrow">Security &amp; privacy</div>
+      <h2>Your code stays <span class="g">yours</span>.</h2>
+      <ul class="ticks">
+        <li><b>Local LLMs</b> — every model runs on your own hardware; no cloud API keys.</li>
+        <li><b>GitHub device flow</b> — <code>public_repo</code> scope only, no client secret.</li>
+        <li><b>Token in memory</b> — expires after 8 hours; “Remember me” stores it in a user-only file.</li>
+        <li><b>Never touches existing repos</b> — writes only to new repositories the dashboard created.</li>
+        <li><b>Local access</b> — GitHub endpoints work only from the computer running the dashboard.</li>
+      </ul>
+<pre class="term" style="margin-top:24px"><span class="cm"># quick start</span>
+$ pip install -r requirements.txt
+$ python3 start.py        <span class="cm"># opens http://localhost:8000</span></pre>
+    </div>
+  </div>
+</section>
+
+<section id="role">
+  <div class="wrap split">
+    <div>
+      <div class="eyebrow">Team &amp; my role</div>
+      <h2>Built by a team for<br><span class="g">CM6453 Software Processes</span>.</h2>
+      <p class="sub" style="margin-bottom:0">The system was the team's term project, developed over five sprints. The team repository is <a href="https://github.com/TurgayBU/CM6453-Distributed-Agent-Project">TurgayBU/CM6453-Distributed-Agent-Project</a> (<a href="https://github.com/TurgayBU/CM6453-Distributed-Agent-Project/graphs/contributors">contributors</a>); this is my fork.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">My part — Mahmut Muhammet Pakim</h3>
+      <ul class="ticks" style="margin-top:14px">
+        <li><b>Master Agent core</b> — requirement intake and the Master's task breakdown (S1-05).</li>
+        <li><b>Agent selection</b> — the skill-weighted selection algorithm and its dispatcher integration, using measured model scores (S2-04).</li>
+        <li><b>Master model &amp; analysis hardening</b> — choosing the Master model and making the requirement analysis reliable on small models.</li>
+        <li><b>Product catalogue &amp; promo videos</b> — <a href="katalog/katalog.html">catalogue</a> (<a href="katalog/Agent_Platform_Katalog.pdf">PDF</a>) and the intro videos.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>Agent Platform · Distributed Multi-Agent Software Platform · 2026 · MIT License</span>
+    <span>
+      <a href="https://github.com/MahmutPakim/CM6453-Distributed-Agent-Project">Source code</a> ·
+      <a href="https://github.com/MahmutPakim/CM6453-Distributed-Agent-Project#-quick-start">Setup guide</a> ·
+      <a href="katalog/katalog.html">Catalogue (Turkish)</a>
+    </span>
+  </div>
+</footer>
+
+<dialog id="lb"><img alt=""></dialog>
+<script>
+  const lb=document.getElementById('lb'), lbImg=lb.querySelector('img');
+  document.querySelectorAll('.gallery img,.shot img').forEach(img=>{
+    img.style.cursor='zoom-in';
+    img.addEventListener('click',()=>{lbImg.src=img.src;lbImg.alt=img.alt;lb.showModal();});
+  });
+  lb.addEventListener('click',()=>lb.close());
+</script>
+</body>
+</html>

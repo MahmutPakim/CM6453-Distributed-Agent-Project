@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Agent Platform — 9:16 Dikey Reklam Videosu</title>
+<style>
+  :root {
+    --navy: #070a1a;
+    --navy2: #0f1433;
+    --ink: #0f1430;
+    --muted: #5b6380;
+    --violet: #7c5cff;
+    --blue: #3ba7ff;
+    --cyan: #2de2e6;
+    --grad: linear-gradient(120deg, #7c5cff 0%, #3ba7ff 55%, #2de2e6 100%);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: var(--navy);
+    font-family: "SF Pro Display", "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    color: #e9ecff;
+  }
+  #stage {
+    position: relative;
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: var(--navy);
+  }
+  .scene {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    pointer-events: none;
+    overflow: hidden;
+    will-change: transform, opacity;
+  }
+
+  .bg-dark {
+    background:
+      radial-gradient(850px 700px at 90% 5%, rgba(124,92,255,.42), transparent 62%),
+      radial-gradient(850px 700px at 10% 95%, rgba(45,226,230,.26), transparent 60%),
+      var(--navy);
+    color: #e9ecff;
+  }
+  .bg-light {
+    background:
+      radial-gradient(850px 650px at 95% 5%, rgba(124,92,255,.15), transparent 60%),
+      radial-gradient(850px 650px at 5% 95%, rgba(45,226,230,.17), transparent 60%),
+      #f6f8fe;
+    color: var(--ink);
+  }
+  .grid-overlay {
+    position: absolute;
+    inset: -80px;
+    background-image:
+      linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px);
+    background-size: 54px 54px;
+    mask-image: radial-gradient(circle at 50% 45%, #000 10%, transparent 82%);
+    -webkit-mask-image: radial-gradient(circle at 50% 45%, #000 10%, transparent 82%);
+  }
+  .grid-overlay-light {
+    position: absolute;
+    inset: -80px;
+    background-image:
+      linear-gradient(rgba(15,20,48,.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(15,20,48,.045) 1px, transparent 1px);
+    background-size: 54px 54px;
+    mask-image: radial-gradient(circle at 50% 45%, #000 15%, transparent 85%);
+    -webkit-mask-image: radial-gradient(circle at 50% 45%, #000 15%, transparent 85%);
+  }
+  .orb {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(85px);
+    pointer-events: none;
+  }
+  .grad-text {
+    background: var(--grad);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .eyebrow {
+    font-size: 21px;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    font-weight: 800;
+    color: #a99bff;
+  }
+  .bg-light .eyebrow { color: #6747f5; }
+  .mono { font-family: "SF Mono", "JetBrains Mono", Menlo, monospace; }
+
+  .brand-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .brand-icon {
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+    background: var(--grad);
+    display: grid;
+    place-items: center;
+    font-size: 28px;
+    font-weight: 900;
+    color: #fff;
+    box-shadow: 0 0 36px rgba(124,92,255,.65);
+  }
+  .brand-name {
+    font-size: 29px;
+    font-weight: 800;
+    color: #fff;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 22px;
+    font-weight: 700;
+    padding: 14px 24px;
+    border-radius: 999px;
+    background: rgba(255,255,255,.085);
+    border: 1px solid rgba(255,255,255,.17);
+    color: #e9ecff;
+    backdrop-filter: blur(12px);
+    box-shadow: 0 8px 24px rgba(0,0,0,.22);
+  }
+  .bg-light .pill {
+    background: rgba(255,255,255,.94);
+    border: 1px solid rgba(124,92,255,.22);
+    color: #251d60;
+    box-shadow: 0 10px 26px rgba(15,20,60,.08);
+  }
+
+  .browser {
+    border-radius: 22px;
+    overflow: hidden;
+    background: #fff;
+    border: 1px solid rgba(255,255,255,.16);
+    box-shadow: 0 30px 80px rgba(0,0,0,.55), 0 0 50px rgba(124,92,255,.26);
+  }
+  .bg-light .browser {
+    border: 1px solid rgba(15,20,60,.1);
+    box-shadow: 0 24px 66px rgba(15,20,60,.16), 0 4px 16px rgba(15,20,60,.08);
+  }
+  .browser .bar {
+    height: 38px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 16px;
+    background: #eef0f8;
+    border-bottom: 1px solid #dfe3f0;
+  }
+  .browser.night {
+    background: #0f1220;
+    border-color: rgba(124,92,255,.28);
+  }
+  .browser.night .bar {
+    background: #171b2e;
+    border-bottom-color: #252b48;
+  }
+  .browser .bar i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .browser .bar i:nth-child(1) { background: #ff5f57; }
+  .browser .bar i:nth-child(2) { background: #febc2e; }
+  .browser .bar i:nth-child(3) { background: #28c840; }
+  .browser .bar span {
+    margin-left: 12px;
+    padding: 4px 14px;
+    border-radius: 7px;
+    background: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    color: #7c85a6;
+  }
+  .browser.night .bar span { background: #0c0f1d; color: #828cc0; }
+  .browser img { display: block; width: 100%; height: auto; }
+
+  .phone {
+    border-radius: 46px;
+    padding: 13px;
+    background: linear-gradient(145deg, #232944, #090c17);
+    box-shadow: 0 0 0 2px rgba(255,255,255,.16), 0 36px 90px rgba(15,20,60,.36);
+  }
+  .phone img { display: block; width: 100%; border-radius: 34px; }
+
+  .agent-card {
+    border-radius: 22px;
+    padding: 24px 24px;
+    color: #fff;
+    position: relative;
+    overflow: hidden;
+    box-shadow: 0 16px 40px rgba(0,0,0,.38);
+    border: 1px solid rgba(255,255,255,.18);
+  }
+  .agent-card small { display: block; font-size: 14px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 800; opacity: 0.88; }
+  .agent-card h3 { font-size: 30px; font-weight: 800; margin: 6px 0 4px; letter-spacing: -0.02em; }
+  .agent-card p { font-size: 18px; line-height: 1.35; opacity: 0.94; font-weight: 500; }
+  .agent-check {
+    position: absolute;
+    right: 18px;
+    top: 18px;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: rgba(255,255,255,.22);
+    border: 2px solid rgba(255,255,255,.92);
+    display: grid;
+    place-items: center;
+    font-size: 19px;
+    font-weight: 900;
+    color: #fff;
+    opacity: 0;
+  }
+
+  .terminal {
+    background: #0a0d1c;
+    border: 1px solid rgba(124,92,255,.35);
+    border-radius: 20px;
+    padding: 24px 26px;
+    font-family: "SF Mono", Menlo, monospace;
+    font-size: 21px;
+    line-height: 1.8;
+    color: #d6dcff;
+    box-shadow: 0 22px 60px rgba(0,0,0,.55), 0 0 36px rgba(124,92,255,.18);
+  }
+  .terminal .g { color: #3ee08f; font-weight: 700; }
+  .terminal .v { color: #b9a8ff; font-weight: 700; }
+  .terminal .c { color: #6f78a8; }
+  .terminal .cy { color: #2de2e6; font-weight: 700; }
+
+  .kpi-card {
+    background: rgba(255,255,255,.06);
+    border: 1px solid rgba(255,255,255,.14);
+    border-radius: 24px;
+    padding: 28px 26px;
+    backdrop-filter: blur(12px);
+    text-align: center;
+  }
+  .kpi-num { font-size: 68px; font-weight: 900; line-height: 1; letter-spacing: -0.03em; }
+  .kpi-label { margin-top: 10px; font-size: 21px; color: #b8c0e8; font-weight: 600; }
+
+  .crx-card {
+    background: #fff;
+    border: 1px solid #e2e6f5;
+    border-radius: 20px;
+    padding: 20px 24px;
+    box-shadow: 0 12px 32px rgba(15,20,60,.08);
+  }
+  .crx-track { height: 13px; border-radius: 999px; background: #eaedf8; overflow: hidden; margin-top: 10px; }
+  .crx-fill { height: 100%; border-radius: 999px; background: var(--grad); width: 0%; }
+
+  #progress-bar {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 7px;
+    width: 0%;
+    background: var(--grad);
+    z-index: 999;
+    box-shadow: 0 0 20px rgba(45,226,230,.85);
+  }
+  #fade-cover {
+    position: absolute;
+    inset: 0;
+    background: #050712;
+    opacity: 0;
+    z-index: 998;
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <!-- ==================== SCENE 1: HERO HOOK (0.0 - 4.5s) ==================== -->
+  <section id="s1" class="scene bg-dark">
+    <div class="grid-overlay" id="s1-grid"></div>
+    <div class="orb" style="width:680px;height:680px;right:-180px;top:-100px;background:rgba(124,92,255,.36);"></div>
+    <div class="orb" style="width:620px;height:620px;left:-180px;bottom:200px;background:rgba(45,226,230,.24);"></div>
+
+    <div style="position:absolute;left:72px;top:150px;" id="s1-brand">
+      <div class="brand-row">
+        <div class="brand-icon">◆</div>
+        <div class="brand-name">Agent Platform</div>
+      </div>
+    </div>
+
+    <div style="position:absolute;left:72px;top:260px;right:72px;">
+      <div class="eyebrow" id="s1-eye" style="margin-bottom:20px;">Dağıtık · Yerel · Yapay Zekâ</div>
+      <h1 style="font-size:84px;line-height:1.05;font-weight:900;letter-spacing:-0.035em;">
+        <span id="s1-h1a" style="display:block;">Gereksinimi yazın.</span>
+        <span id="s1-h1b" class="grad-text" style="display:block;margin-top:8px;">Yazılımı ajan</span>
+        <span id="s1-h1c" style="display:block;">ekibiniz yazsın.</span>
+      </h1>
+      <div style="display:flex;gap:14px;margin-top:38px;flex-wrap:wrap;">
+        <span class="pill" id="s1-p1">🔒 %100 Yerel</span>
+        <span class="pill" id="s1-p2">⚡ Tek Komut</span>
+        <span class="pill" id="s1-p3">🤝 Ekip Modu</span>
+      </div>
+    </div>
+
+    <div id="s1-shot1" style="position:absolute;left:56px;right:56px;top:850px;">
+      <div class="browser">
+        <div class="bar"><i></i><i></i><i></i><span>localhost:8000 — Agent Dashboard</span></div>
+        <img src="img/dash_tasks.jpg">
+      </div>
+    </div>
+
+    <div id="s1-shot2" style="position:absolute;left:120px;right:48px;top:1340px;">
+      <div class="browser night">
+        <div class="bar"><i></i><i></i><i></i><span>Yapım · 5/5 adım tamam</span></div>
+        <img src="img/dark_build_crop.jpg">
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SCENE 2: MASTER + 6 AGENTS (4.5 - 10.6s) ==================== -->
+  <section id="s2" class="scene bg-dark">
+    <div class="grid-overlay"></div>
+    <div class="orb" style="width:720px;height:720px;left:180px;top:400px;background:rgba(124,92,255,.24);"></div>
+
+    <div style="position:absolute;left:72px;right:72px;top:155px;text-align:center;" id="s2-head">
+      <div class="eyebrow">01 · Uzman Ajan Mimarisi</div>
+      <h2 style="font-size:66px;font-weight:900;letter-spacing:-0.03em;line-height:1.06;margin-top:14px;">
+        Tek bir model değil,<br><span class="grad-text">uzman bir ekip.</span>
+      </h2>
+    </div>
+
+    <!-- Master Agent Top Hub -->
+    <div id="s2-master" style="position:absolute;left:140px;right:140px;top:415px;padding:30px 32px;border-radius:28px;background:rgba(16,22,52,.92);border:2px solid rgba(124,92,255,.8);box-shadow:0 0 60px rgba(124,92,255,.38), 0 24px 60px rgba(0,0,0,.5);display:flex;align-items:center;gap:24px;">
+      <div style="font-size:64px;line-height:1;">👑</div>
+      <div>
+        <div style="font-size:34px;font-weight:900;letter-spacing:-0.02em;">Master Agent</div>
+        <div style="font-size:20px;color:#b8c0e8;margin-top:6px;line-height:1.35;">Analiz eder · Sözleşme yazar · 6 ajana paralel dağıtır</div>
+      </div>
+    </div>
+
+    <!-- Vertical connector beams -->
+    <svg viewBox="0 0 1080 1920" style="position:absolute;inset:0;width:1080px;height:1920px;pointer-events:none;">
+      <defs>
+        <linearGradient id="vBeam" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#7c5cff"/>
+          <stop offset="100%" stop-color="#2de2e6"/>
+        </linearGradient>
+        <filter id="vGlow"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      </defs>
+      <g id="s2-lines" stroke="url(#vBeam)" stroke-width="4" fill="none" stroke-dasharray="10 10" opacity="0.8">
+        <path d="M 540 580 L 540 635 L 300 635 L 300 695"/>
+        <path d="M 540 580 L 540 635 L 780 635 L 780 695"/>
+      </g>
+      <circle id="s2-dot1" r="8" fill="#2de2e6" filter="url(#vGlow)"/>
+      <circle id="s2-dot2" r="8" fill="#a99bff" filter="url(#vGlow)"/>
+    </svg>
+
+    <!-- 6 Specialist Agent Cards (2 cols x 3 rows) -->
+    <div style="position:absolute;left:72px;right:72px;top:700px;display:grid;grid-template-columns:1fr 1fr;gap:22px;">
+      <div class="agent-card" id="ag-1" style="background:linear-gradient(135deg,#178f54,#2cc47a);">
+        <small>01 · Database</small><h3>Şema & SQL</h3><p>Tablolar, ilişkiler ve örnek veriler</p>
+        <div class="agent-check" id="chk-1">✓</div>
+      </div>
+      <div class="agent-card" id="ag-2" style="background:linear-gradient(135deg,#138297,#2bc1d6);">
+        <small>02 · Backend</small><h3>REST API</h3><p>Fonksiyon fonksiyon doğrulanan API</p>
+        <div class="agent-check" id="chk-2">✓</div>
+      </div>
+      <div class="agent-card" id="ag-3" style="background:linear-gradient(135deg,#2a50dd,#5989ff);">
+        <small>03 · Frontend</small><h3>Arayüz</h3><p>Kartlar, formlar, koyu mod & mobil</p>
+        <div class="agent-check" id="chk-3">✓</div>
+      </div>
+      <div class="agent-card" id="ag-4" style="background:linear-gradient(135deg,#d16a14,#f7a148);">
+        <small>04 · Testing</small><h3>Testler</h3><p>Sözleşmeden otomatik test paketi</p>
+        <div class="agent-check" id="chk-4">✓</div>
+      </div>
+      <div class="agent-card" id="ag-5" style="background:linear-gradient(135deg,#733de0,#a77aff);">
+        <small>05 · Review</small><h3>Kod İnceleme</h3><p>Güvenlik açıkları & hata denetimi</p>
+        <div class="agent-check" id="chk-5">✓</div>
+      </div>
+      <div class="agent-card" id="ag-6" style="background:linear-gradient(135deg,#c92844,#f35d78);">
+        <small>06 · Integration</small><h3>Uyum Kontrolü</h3><p>Katmanların uçtan uca birleşimi</p>
+        <div class="agent-check" id="chk-6">✓</div>
+      </div>
+    </div>
+
+    <div style="position:absolute;left:72px;right:72px;bottom:235px;display:flex;justify-content:center;gap:14px;" id="s2-foot">
+      <span class="pill">🔁 Otomatik Bağımlılık Sırası</span>
+      <span class="pill">📡 Canlı Protokol</span>
+    </div>
+  </section>
+
+  <!-- ==================== SCENE 3: SMART DASHBOARD & C/R/X (10.6 - 14.8s) ==================== -->
+  <section id="s3" class="scene bg-light">
+    <div class="grid-overlay-light"></div>
+
+    <div style="position:absolute;left:72px;right:72px;top:160px;text-align:center;" id="s3-head">
+      <div class="eyebrow">02 · Akıllı Görev Dağıtımı</div>
+      <h2 style="font-size:68px;font-weight:900;letter-spacing:-0.03em;line-height:1.05;margin-top:14px;">
+        Doğru iş,<br><span class="grad-text">doğru yerel modele.</span>
+      </h2>
+    </div>
+
+    <div id="s3-shot" style="position:absolute;left:64px;right:64px;top:445px;">
+      <div class="browser">
+        <div class="bar"><i></i><i></i><i></i><span>Görev Ver · Seçilen ajanlar ve C / R / X skorları</span></div>
+        <img src="img/dash_tasks_table.jpg">
+      </div>
+    </div>
+
+    <div style="position:absolute;left:72px;right:72px;top:1145px;display:flex;flex-direction:column;gap:18px;">
+      <div class="crx-card" id="crx-c">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;">
+          <div><span class="grad-text" style="font-size:30px;font-weight:900;">C</span> <span style="font-size:24px;font-weight:800;margin-left:10px;">Coding · Kod Yazma</span></div>
+          <span class="mono" style="font-size:23px;font-weight:800;color:#6747f5;" id="crx-c-val">92%</span>
+        </div>
+        <div class="crx-track"><div class="crx-fill" id="crx-c-bar"></div></div>
+      </div>
+      <div class="crx-card" id="crx-r">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;">
+          <div><span class="grad-text" style="font-size:30px;font-weight:900;">R</span> <span style="font-size:24px;font-weight:800;margin-left:10px;">Reasoning · Akıl Yürütme</span></div>
+          <span class="mono" style="font-size:23px;font-weight:800;color:#2b8cf0;" id="crx-r-val">88%</span>
+        </div>
+        <div class="crx-track"><div class="crx-fill" id="crx-r-bar"></div></div>
+      </div>
+      <div class="crx-card" id="crx-x">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;">
+          <div><span class="grad-text" style="font-size:30px;font-weight:900;">X</span> <span style="font-size:24px;font-weight:800;margin-left:10px;">Context · Uzun Bağlam</span></div>
+          <span class="mono" style="font-size:23px;font-weight:800;color:#14b8c4;" id="crx-x-val">85%</span>
+        </div>
+        <div class="crx-track"><div class="crx-fill" id="crx-x-bar"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SCENE 4: LIVE BUILD, 712 TESTS & PRIVACY (14.8 - 20.8s) ==================== -->
+  <section id="s4" class="scene bg-dark">
+    <div class="grid-overlay"></div>
+    <div class="orb" style="width:720px;height:720px;right:-160px;bottom:220px;background:rgba(45,226,230,.22);"></div>
+
+    <div style="position:absolute;left:72px;right:72px;top:155px;text-align:center;" id="s4-head">
+      <div class="eyebrow">03 · Parça Parça Yapım & Gizlilik</div>
+      <h2 style="font-size:64px;font-weight:900;letter-spacing:-0.03em;line-height:1.06;margin-top:14px;">
+        Her adım test edilir.<br><span class="grad-text">Veriniz sizde kalır.</span>
+      </h2>
+    </div>
+
+    <div id="s4-shot" style="position:absolute;left:64px;right:64px;top:435px;">
+      <div class="browser night">
+        <div class="bar"><i></i><i></i><i></i><span>Yapım · 5/5 adım tamam · İnceleme: onaylandı</span></div>
+        <img src="img/dark_build_crop.jpg">
+      </div>
+    </div>
+
+    <div style="position:absolute;left:72px;right:72px;top:1060px;display:flex;flex-direction:column;gap:24px;">
+      <div class="terminal" id="s4-term">
+        <div class="c"># Parça parça derleme & güvenlik onayı</div>
+        <div id="s4-t1" style="opacity:0;"><span class="v">özellik</span> create_book &nbsp; <span class="g">✓ derlendi · 24/24 test</span></div>
+        <div id="s4-t2" style="opacity:0;"><span class="v">özellik</span> search_books <span class="g">✓ derlendi · uç noktalar</span></div>
+        <div id="s4-t3" style="opacity:0;"><span class="cy">review</span>&nbsp; güvenlik &nbsp;&nbsp;&nbsp;&nbsp;<span class="g">✓ onaylandı</span></div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:22px;">
+        <div class="kpi-card" id="s4-k1">
+          <div class="kpi-num grad-text" id="s4-num1">0</div>
+          <div class="kpi-label">Otomatik Platform Testi</div>
+        </div>
+        <div class="kpi-card" id="s4-k2">
+          <div class="kpi-num grad-text" id="s4-num2">%0</div>
+          <div class="kpi-label">Yerel Ollama · Gizli</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SCENE 5: TEAM MODE · TAILSCALE MESH (20.8 - 24.7s) ==================== -->
+  <section id="s5" class="scene bg-dark">
+    <div class="grid-overlay"></div>
+    <div class="orb" style="width:820px;height:820px;left:130px;top:520px;background:rgba(124,92,255,.28);"></div>
+
+    <div style="position:absolute;left:72px;right:72px;top:165px;text-align:center;" id="s5-head">
+      <div class="eyebrow">04 · Ekip Modu · Tailscale Mesh</div>
+      <h2 style="font-size:66px;font-weight:900;letter-spacing:-0.03em;line-height:1.06;margin-top:14px;">
+        Bilgisayarlarınız,<br><span class="grad-text">tek süper bilgisayar.</span>
+      </h2>
+    </div>
+
+    <svg viewBox="0 0 1000 1050" style="position:absolute;left:40px;top:460px;width:1000px;height:1050px;">
+      <defs>
+        <linearGradient id="mGradV" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#7c5cff"/>
+          <stop offset="100%" stop-color="#2de2e6"/>
+        </linearGradient>
+        <filter id="mGlowV"><feGaussianBlur stdDeviation="8" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      </defs>
+
+      <circle id="s5-ring1" cx="500" cy="480" r="115" fill="none" stroke="#7c5cff" stroke-width="3" opacity="0.5"/>
+      <circle id="s5-ring2" cx="500" cy="480" r="175" fill="none" stroke="#2de2e6" stroke-width="2.5" opacity="0.35"/>
+
+      <g stroke="url(#mGradV)" stroke-width="4" stroke-dasharray="10 10" opacity="0.82">
+        <line x1="500" y1="480" x2="230" y2="160"/>
+        <line x1="500" y1="480" x2="770" y2="160"/>
+        <line x1="500" y1="480" x2="220" y2="780"/>
+        <line x1="500" y1="480" x2="780" y2="780"/>
+        <line x1="500" y1="480" x2="500" y2="940"/>
+      </g>
+
+      <circle id="pkt-1" r="9" fill="#2de2e6" filter="url(#mGlowV)"/>
+      <circle id="pkt-2" r="9" fill="#2de2e6" filter="url(#mGlowV)"/>
+      <circle id="pkt-3" r="9" fill="#a99bff" filter="url(#mGlowV)"/>
+      <circle id="pkt-4" r="9" fill="#a99bff" filter="url(#mGlowV)"/>
+      <circle id="pkt-5" r="10" fill="#ffd166" filter="url(#mGlowV)"/>
+
+      <g id="node-master">
+        <circle cx="500" cy="480" r="115" fill="#13193b" stroke="url(#mGradV)" stroke-width="5" filter="url(#mGlowV)"/>
+        <text x="500" y="472" text-anchor="middle" fill="#fff" font-size="36" font-weight="900">MASTER</text>
+        <text x="500" y="510" text-anchor="middle" fill="#a99bff" font-size="19" font-weight="700">plan · dağıtım</text>
+      </g>
+
+      <g id="node-1">
+        <rect x="65" y="100" width="330" height="114" rx="22" fill="#1b9459" stroke="rgba(255,255,255,.25)" stroke-width="2"/>
+        <text x="230" y="150" text-anchor="middle" fill="#fff" font-size="27" font-weight="800">💻 Database</text>
+        <text x="230" y="184" text-anchor="middle" fill="rgba(255,255,255,.9)" font-size="19" font-family="SF Mono, Menlo, monospace">qwen2.5-coder:7b</text>
+      </g>
+      <g id="node-2">
+        <rect x="605" y="100" width="330" height="114" rx="22" fill="#16899e" stroke="rgba(255,255,255,.25)" stroke-width="2"/>
+        <text x="770" y="150" text-anchor="middle" fill="#fff" font-size="27" font-weight="800">💻 Backend</text>
+        <text x="770" y="184" text-anchor="middle" fill="rgba(255,255,255,.9)" font-size="19" font-family="SF Mono, Menlo, monospace">qwen2.5-coder:7b</text>
+      </g>
+      <g id="node-3">
+        <rect x="55" y="720" width="330" height="114" rx="22" fill="#2e56e6" stroke="rgba(255,255,255,.25)" stroke-width="2"/>
+        <text x="220" y="770" text-anchor="middle" fill="#fff" font-size="27" font-weight="800">💻 Frontend</text>
+        <text x="220" y="804" text-anchor="middle" fill="rgba(255,255,255,.9)" font-size="20">Windows · WSL</text>
+      </g>
+      <g id="node-4">
+        <rect x="615" y="720" width="330" height="114" rx="22" fill="#d97118" stroke="rgba(255,255,255,.25)" stroke-width="2"/>
+        <text x="780" y="770" text-anchor="middle" fill="#fff" font-size="27" font-weight="800">💻 Testing</text>
+        <text x="780" y="804" text-anchor="middle" fill="rgba(255,255,255,.9)" font-size="20">macOS</text>
+      </g>
+      <g id="node-5">
+        <rect x="305" y="885" width="390" height="114" rx="22" fill="#7741e5" stroke="rgba(255,255,255,.35)" stroke-width="2"/>
+        <text x="500" y="934" text-anchor="middle" fill="#fff" font-size="27" font-weight="800">🖥 DGX Spark</text>
+        <text x="500" y="968" text-anchor="middle" fill="rgba(255,255,255,.92)" font-size="19" font-family="SF Mono, Menlo, monospace">qwen3:30b-a3b · Planlama</text>
+      </g>
+    </svg>
+
+    <div style="position:absolute;left:72px;right:72px;bottom:235px;display:flex;justify-content:center;gap:14px;flex-wrap:wrap;" id="s5-pills">
+      <span class="pill">🌐 Sıfır Ağ Ayarı</span>
+      <span class="pill">♻️ Otomatik Hata Toleransı</span>
+    </div>
+  </section>
+
+  <!-- ==================== SCENE 6: GENERATED APP SHOWCASE (24.7 - 30.2s) ==================== -->
+  <section id="s6" class="scene bg-light">
+    <div class="grid-overlay-light"></div>
+
+    <div style="position:absolute;left:72px;right:72px;top:155px;text-align:center;" id="s6-head">
+      <div class="eyebrow">05 · Üretilen Uygulama & Teslimat</div>
+      <h2 style="font-size:66px;font-weight:900;letter-spacing:-0.03em;line-height:1.06;margin-top:14px;">
+        İlk günden şık,<br><span class="grad-text">çalışır uygulama.</span>
+      </h2>
+    </div>
+
+    <div id="s6-desk1" style="position:absolute;left:64px;top:435px;width:780px;">
+      <div class="browser">
+        <div class="bar"><i></i><i></i><i></i><span>Simple Library Management — Add Book</span></div>
+        <img src="img/app_add.jpg">
+      </div>
+    </div>
+
+    <div id="s6-desk2" style="position:absolute;left:64px;top:855px;width:720px;">
+      <div class="browser">
+        <div class="bar"><i></i><i></i><i></i><span>Search Books — "clean" · 7 sonuç</span></div>
+        <img src="img/app_search.jpg">
+      </div>
+    </div>
+
+    <div id="s6-phone" style="position:absolute;right:56px;top:885px;width:325px;">
+      <div class="phone">
+        <img src="img/app_mobile.jpg" style="height:600px;object-fit:cover;object-position:top;">
+      </div>
+    </div>
+
+    <div style="position:absolute;left:72px;right:72px;bottom:225px;display:flex;justify-content:center;gap:14px;flex-wrap:wrap;" id="s6-pills">
+      <span class="pill" id="s6-p1">📦 Tek Tıkla .zip</span>
+      <span class="pill" id="s6-p2">🐙 GitHub'a Gönder</span>
+      <span class="pill" id="s6-p3">📱 Mobil & Koyu Mod</span>
+    </div>
+  </section>
+
+  <!-- ==================== SCENE 7: FINALE CTA (30.2 - 35.8s) ==================== -->
+  <section id="s7" class="scene bg-dark">
+    <div class="grid-overlay"></div>
+    <div class="orb" id="s7-orb" style="width:880px;height:880px;left:100px;top:480px;background:radial-gradient(circle, rgba(124,92,255,.46), rgba(45,226,230,.18) 50%, transparent 72%);"></div>
+
+    <div style="position:absolute;inset:0;padding:0 72px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;">
+      <div id="s7-logo" style="width:128px;height:128px;border-radius:34px;background:var(--grad);display:grid;place-items:center;font-size:64px;font-weight:900;color:#fff;box-shadow:0 0 85px rgba(124,92,255,.85);">◆</div>
+
+      <h1 id="s7-h1" style="font-size:80px;font-weight:900;line-height:1.06;letter-spacing:-0.035em;margin-top:48px;">
+        Yazılım ekibiniz<br><span class="grad-text">bir komut uzağınızda.</span>
+      </h1>
+
+      <div id="s7-term" class="terminal" style="margin-top:52px;font-size:38px;padding:26px 46px;border-radius:24px;border:2px solid rgba(124,92,255,.55);box-shadow:0 0 60px rgba(124,92,255,.35), 0 24px 60px rgba(0,0,0,.6);">
+        <span class="g">$</span> <span id="s7-cmd"></span><span id="s7-cur" style="display:inline-block;width:18px;height:38px;background:#2de2e6;vertical-align:-6px;margin-left:4px;"></span>
+      </div>
+
+      <div id="s7-credit" style="margin-top:68px;">
+        <div style="font-size:34px;font-weight:800;color:#fff;">Agent Platform</div>
+        <div style="font-size:22px;color:#9ea7d6;margin-top:10px;font-weight:600;line-height:1.4;">Mahmut Muhammet Pakim<br>Distributed Multi-Agent Platform · 2026</div>
+      </div>
+    </div>
+  </section>
+
+  <div id="progress-bar"></div>
+  <div id="fade-cover"></div>
+</div>
+
+<script>
+const TOTAL_DURATION = 35.80;
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const prog = (t, s, e) => clamp((t - s) / (e - s), 0, 1);
+const easeOutCubic = x => 1 - Math.pow(1 - x, 3);
+const easeOutExpo = x => x === 1 ? 1 : 1 - Math.pow(2, -10 * x);
+const easeOutBack = x => {
+  const c1 = 1.70158, c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+};
+const easeInOutCubic = x => x < 0.5 ? 4*x*x*x : 1 - Math.pow(-2*x + 2, 3) / 2;
+const lerp = (a, b, t) => a + (b - a) * t;
+const $ = id => document.getElementById(id);
+
+function setSceneVisibility(el, t, start, end, trans = 0.36) {
+  if (t < start - trans || t > end + trans) {
+    el.style.opacity = 0;
+    return false;
+  }
+  let op = 1;
+  if (start > 0 && t < start + trans) op = easeInOutCubic(prog(t, start - trans * 0.2, start + trans));
+  if (t > end - trans && end < TOTAL_DURATION) op = Math.min(op, 1 - easeInOutCubic(prog(t, end - trans, end + trans * 0.2)));
+  el.style.opacity = op.toFixed(4);
+  return op > 0.001;
+}
+
+function popIn(el, t, start, dur = 0.5, dy = 34, scaleFrom = 0.94) {
+  const p = easeOutCubic(prog(t, start, start + dur));
+  el.style.opacity = p.toFixed(4);
+  el.style.transform = `translate3d(0, ${lerp(dy, 0, p).toFixed(2)}px, 0) scale(${lerp(scaleFrom, 1, p).toFixed(4)})`;
+}
+
+window.renderFrame = function(t) {
+  $('progress-bar').style.width = `${(clamp(t / TOTAL_DURATION) * 100).toFixed(3)}%`;
+  $('fade-cover').style.opacity = easeInOutCubic(prog(t, 35.15, 35.80)).toFixed(4);
+
+  // SCENE 1 (0.0 - 4.5s)
+  if (setSceneVisibility($('s1'), t, 0.0, 4.50, 0.35)) {
+    const lt = t;
+    $('s1-grid').style.transform = `translate3d(${(-lt * 8).toFixed(1)}px, ${(-lt * 8).toFixed(1)}px, 0)`;
+    popIn($('s1-brand'), lt, 0.05, 0.55, 22, 0.92);
+    popIn($('s1-eye'), lt, 0.25, 0.45, 18, 1);
+    popIn($('s1-h1a'), lt, 0.42, 0.55, 42, 0.96);
+    popIn($('s1-h1b'), lt, 1.45, 0.55, 42, 0.96);
+    popIn($('s1-h1c'), lt, 1.70, 0.55, 42, 0.96);
+    popIn($('s1-p1'), lt, 2.25, 0.45, 24, 0.88);
+    popIn($('s1-p2'), lt, 2.50, 0.45, 24, 0.88);
+    popIn($('s1-p3'), lt, 2.75, 0.45, 24, 0.88);
+
+    const p1 = easeOutExpo(prog(lt, 0.2, 1.5));
+    $('s1-shot1').style.opacity = clamp(p1 * 1.3).toFixed(3);
+    $('s1-shot1').style.transform = `perspective(1600px) translate3d(0, ${(lerp(90, 0, p1) - lt * 6).toFixed(1)}px, 0) rotateX(${lerp(12, 4, p1).toFixed(2)}deg)`;
+
+    const p2 = easeOutExpo(prog(lt, 1.25, 2.55));
+    $('s1-shot2').style.opacity = clamp(p2 * 1.3).toFixed(3);
+    $('s1-shot2').style.transform = `perspective(1600px) translate3d(${lerp(90, 0, p2).toFixed(1)}px, ${(lerp(80, 0, p2) - lt * 5).toFixed(1)}px, 0) rotateY(${lerp(-14, -4, p2).toFixed(2)}deg)`;
+  }
+
+  // SCENE 2 (4.5 - 10.6s)
+  if (setSceneVisibility($('s2'), t, 4.50, 10.60, 0.35)) {
+    const lt = t - 4.50;
+    popIn($('s2-head'), lt, 0.05, 0.55, 28, 0.98);
+    popIn($('s2-master'), lt, 0.20, 0.60, 32, 0.92);
+    popIn($('s2-foot'), lt, 4.40, 0.55, 24, 0.95);
+
+    $('s2-lines').style.strokeDashoffset = (-lt * 90).toFixed(1);
+    const u1 = (lt * 0.9) % 1;
+    const u2 = (lt * 0.9 + 0.5) % 1;
+    // Path 1: (540,580)->(540,635)->(300,635)->(300,695)
+    function legPt(side, u) {
+      if (u < 0.22) return [540, lerp(580, 635, u / 0.22)];
+      if (u < 0.78) return [lerp(540, side, (u - 0.22) / 0.56), 635];
+      return [side, lerp(635, 695, (u - 0.78) / 0.22)];
+    }
+    const d1 = legPt(300, u1), d2 = legPt(780, u2);
+    $('s2-dot1').setAttribute('cx', d1[0].toFixed(1)); $('s2-dot1').setAttribute('cy', d1[1].toFixed(1));
+    $('s2-dot2').setAttribute('cx', d2[0].toFixed(1)); $('s2-dot2').setAttribute('cy', d2[1].toFixed(1));
+
+    const cardTimes = [1.55, 2.15, 2.70, 3.20, 3.65, 4.25];
+    cardTimes.forEach((ct, idx) => {
+      const el = $(`ag-${idx + 1}`);
+      const p = easeOutBack(prog(lt, ct, ct + 0.45));
+      el.style.opacity = clamp(prog(lt, ct, ct + 0.25)).toFixed(4);
+      el.style.transform = `translate3d(0, ${lerp(42, 0, p).toFixed(1)}px, 0) scale(${lerp(0.86, 1, p).toFixed(4)})`;
+
+      const chk = $(`chk-${idx + 1}`);
+      const cp = easeOutBack(prog(lt, 4.60 + idx * 0.10, 4.95 + idx * 0.10));
+      chk.style.opacity = clamp(prog(lt, 4.60 + idx * 0.10, 4.80 + idx * 0.10)).toFixed(4);
+      chk.style.transform = `scale(${lerp(0.3, 1, cp).toFixed(3)})`;
+    });
+  }
+
+  // SCENE 3 (10.6 - 14.8s)
+  if (setSceneVisibility($('s3'), t, 10.60, 14.80, 0.35)) {
+    const lt = t - 10.60;
+    popIn($('s3-head'), lt, 0.05, 0.55, 28, 0.97);
+    const ps = easeOutExpo(prog(lt, 0.18, 1.35));
+    $('s3-shot').style.opacity = clamp(ps * 1.4).toFixed(3);
+    $('s3-shot').style.transform = `translate3d(0, ${lerp(56, 0, ps).toFixed(1)}px, 0) scale(${(1 + lt * 0.008).toFixed(4)})`;
+
+    popIn($('crx-c'), lt, 0.55, 0.45, 24, 0.95);
+    popIn($('crx-r'), lt, 0.85, 0.45, 24, 0.95);
+    popIn($('crx-x'), lt, 1.15, 0.45, 24, 0.95);
+
+    const pc = easeOutExpo(prog(lt, 0.70, 2.10));
+    const pr = easeOutExpo(prog(lt, 1.00, 2.40));
+    const px = easeOutExpo(prog(lt, 1.30, 2.70));
+    $('crx-c-bar').style.width = `${(pc * 92).toFixed(1)}%`;
+    $('crx-r-bar').style.width = `${(pr * 88).toFixed(1)}%`;
+    $('crx-x-bar').style.width = `${(px * 85).toFixed(1)}%`;
+    $('crx-c-val').textContent = `${Math.round(pc * 92)}%`;
+    $('crx-r-val').textContent = `${Math.round(pr * 88)}%`;
+    $('crx-x-val').textContent = `${Math.round(px * 85)}%`;
+  }
+
+  // SCENE 4 (14.8 - 20.8s)
+  if (setSceneVisibility($('s4'), t, 14.80, 20.80, 0.35)) {
+    const lt = t - 14.80;
+    popIn($('s4-head'), lt, 0.05, 0.55, 28, 0.98);
+    const ps = easeOutExpo(prog(lt, 0.18, 1.35));
+    $('s4-shot').style.opacity = clamp(ps * 1.4).toFixed(3);
+    $('s4-shot').style.transform = `translate3d(0, ${lerp(56, 0, ps).toFixed(1)}px, 0) scale(${(1 + lt * 0.007).toFixed(4)})`;
+
+    popIn($('s4-term'), lt, 0.45, 0.55, 28, 0.96);
+    $('s4-t1').style.opacity = clamp(prog(lt, 0.95, 1.30)).toFixed(3);
+    $('s4-t2').style.opacity = clamp(prog(lt, 1.55, 1.90)).toFixed(3);
+    $('s4-t3').style.opacity = clamp(prog(lt, 2.25, 2.60)).toFixed(3);
+
+    popIn($('s4-k1'), lt, 1.65, 0.55, 32, 0.92);
+    popIn($('s4-k2'), lt, 3.10, 0.55, 32, 0.92);
+
+    $('s4-num1').textContent = Math.round(easeOutExpo(prog(lt, 1.75, 3.25)) * 712);
+    $('s4-num2').textContent = `%${Math.round(easeOutExpo(prog(lt, 3.20, 4.55)) * 100)}`;
+  }
+
+  // SCENE 5 (20.8 - 24.7s)
+  if (setSceneVisibility($('s5'), t, 20.80, 24.70, 0.35)) {
+    const lt = t - 20.80;
+    popIn($('s5-head'), lt, 0.05, 0.55, 26, 0.97);
+    popIn($('s5-pills'), lt, 1.55, 0.55, 22, 0.95);
+
+    const r1 = (lt * 0.65) % 1, r2 = (lt * 0.65 + 0.5) % 1;
+    $('s5-ring1').setAttribute('r', lerp(115, 265, r1).toFixed(1));
+    $('s5-ring1').setAttribute('opacity', ((1 - r1) * 0.65).toFixed(3));
+    $('s5-ring2').setAttribute('r', lerp(115, 265, r2).toFixed(1));
+    $('s5-ring2').setAttribute('opacity', ((1 - r2) * 0.65).toFixed(3));
+
+    ['node-master','node-1','node-2','node-3','node-4','node-5'].forEach((nid, i) => {
+      $(nid).style.opacity = easeOutCubic(prog(lt, 0.15 + i * 0.16, 0.65 + i * 0.16)).toFixed(3);
+    });
+
+    const targets = [[230,160],[770,160],[220,780],[780,780],[500,940]];
+    targets.forEach((tgt, i) => {
+      const u = (lt * 0.95 + i * 0.21) % 1;
+      $(`pkt-${i+1}`).setAttribute('cx', lerp(500, tgt[0], u).toFixed(1));
+      $(`pkt-${i+1}`).setAttribute('cy', lerp(480, tgt[1], u).toFixed(1));
+    });
+  }
+
+  // SCENE 6 (24.7 - 30.2s)
+  if (setSceneVisibility($('s6'), t, 24.70, 30.20, 0.35)) {
+    const lt = t - 24.70;
+    popIn($('s6-head'), lt, 0.05, 0.55, 26, 0.98);
+
+    const p1 = easeOutExpo(prog(lt, 0.18, 1.40));
+    $('s6-desk1').style.opacity = clamp(p1 * 1.4).toFixed(3);
+    $('s6-desk1').style.transform = `translate3d(${lerp(-90, 0, p1).toFixed(1)}px, ${(-lt * 4).toFixed(1)}px, 0)`;
+
+    const p2 = easeOutExpo(prog(lt, 0.60, 1.85));
+    $('s6-desk2').style.opacity = clamp(p2 * 1.4).toFixed(3);
+    $('s6-desk2').style.transform = `translate3d(${lerp(90, 0, p2).toFixed(1)}px, ${(-lt * 5).toFixed(1)}px, 0)`;
+
+    const p3 = easeOutExpo(prog(lt, 1.00, 2.30));
+    $('s6-phone').style.opacity = clamp(p3 * 1.4).toFixed(3);
+    $('s6-phone').style.transform = `translate3d(${lerp(90, 0, p3).toFixed(1)}px, ${(lerp(70, 0, p3) - lt * 6).toFixed(1)}px, 0) rotate(${lerp(9, 3.5, p3).toFixed(2)}deg)`;
+
+    popIn($('s6-p1'), lt, 2.40, 0.45, 24, 0.9);
+    popIn($('s6-p2'), lt, 2.80, 0.45, 24, 0.9);
+    popIn($('s6-p3'), lt, 3.20, 0.45, 24, 0.9);
+  }
+
+  // SCENE 7 (30.2 - 35.8s)
+  if (setSceneVisibility($('s7'), t, 30.20, 35.80, 0.35)) {
+    const lt = t - 30.20;
+    const pLogo = easeOutBack(prog(lt, 0.08, 0.72));
+    $('s7-logo').style.opacity = clamp(prog(lt, 0.08, 0.45)).toFixed(3);
+    $('s7-logo').style.transform = `scale(${lerp(0.45, 1, pLogo).toFixed(4)})`;
+
+    popIn($('s7-h1'), lt, 0.45, 0.65, 36, 0.95);
+    popIn($('s7-term'), lt, 1.15, 0.55, 28, 0.92);
+
+    const fullCmd = "python3 start.py";
+    const typedCount = Math.floor(clamp(prog(lt, 1.45, 2.85)) * fullCmd.length);
+    $('s7-cmd').textContent = fullCmd.slice(0, typedCount);
+    $('s7-cur').style.opacity = (Math.floor(lt * 3.5) % 2 === 0 || typedCount < fullCmd.length) ? '1' : '0.15';
+
+    popIn($('s7-credit'), lt, 2.35, 0.65, 24, 0.98);
+    $('s7-orb').style.transform = `scale(${(1 + Math.sin(lt * 2.2) * 0.05).toFixed(4)})`;
+  }
+};
+
+Promise.all(
+  Array.from(document.images).map(img =>
+    img.complete ? Promise.resolve() : new Promise(res => { img.onload = img.onerror = res; })
+  )
+).then(() => {
+  window.renderFrame(0);
+  window.__PROMO_READY__ = true;
+});
+</script>
+</body>
+</html>

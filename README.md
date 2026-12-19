@@ -1,19 +1,85 @@
-# CM6453-Distributed-Agent-Project
+<div align="center">
 
-CM6453 Software Processes Term Project — Distributed Agent System
+# Agent Platform
 
-A Master Agent takes a software requirement, breaks it into subtasks and sends each subtask over the network to the best-suited local LLM agent (database, backend, frontend, testing), chosen by measured model skills. The agents write the code; a Code Review Agent reviews each step for security holes and missing error handling (sending serious problems back to the author agent), an Integration Agent checks that the pieces fit together, and the result is a runnable project that can be downloaded or published to GitHub.
+**Write the requirement. A team of local LLM agents writes the software.**
 
-## 🎬 Demo Videos
+A distributed multi-agent system: a Master Agent splits a software requirement into subtasks and sends each one over the network to the best-suited local LLM agent — database, backend, frontend, testing — then a review agent and an integration agent turn the pieces into a runnable project.
 
-Both runs were built live from a requirement document uploaded in the control panel ("Belge yükle"); the plan was made on the university's RAIF DGX Spark (qwen3:30b-a3b) and the parts were written by the team's computers.
+[**🌐 Project page**](https://mahmutpakim.github.io/CM6453-Distributed-Agent-Project/) · [**📘 Catalogue (PDF)**](docs/katalog/Agent_Platform_Katalog.pdf) · [**🎬 Intro video**](docs/tanitim-video/Agent_Platform_Tanitim_16x9.mp4) · [**🚀 Quick start**](#-quick-start)
 
-| Demo | Requirement document | Video |
-|------|----------------------|-------|
-| Simple Library Management System (instructor's sample) | [`tests/data/slms_spec.md`](tests/data/slms_spec.md) | [library_system_demo.mp4](https://github.com/TurgayBU/CM6453-Distributed-Agent-Project/releases/download/v1.1/library_system_demo.mp4) |
-| Simple Movie Watchlist (similar document, different wording) | [`tests/data/movie_watchlist_spec.md`](tests/data/movie_watchlist_spec.md) | [movie_watchlist_demo.mp4](https://github.com/TurgayBU/CM6453-Distributed-Agent-Project/releases/download/v1.1/movie_watchlist_demo.mp4) |
+<a href="https://mahmutpakim.github.io/CM6453-Distributed-Agent-Project/#video"><img src="docs/assets/readme-video.jpg" alt="Agent Platform intro video — click to watch" width="860"></a>
 
-The videos are attached to the [v1.1 release](https://github.com/TurgayBU/CM6453-Distributed-Agent-Project/releases/tag/v1.1) (GitHub does not keep files over 50 MB in the repository itself).
+![Python](https://img.shields.io/badge/Python-3-3776AB?logo=python&logoColor=white)
+![Ollama](https://img.shields.io/badge/LLMs-local%20via%20Ollama-000000)
+![SQLite](https://img.shields.io/badge/SQLite-control%20plane-003B57?logo=sqlite&logoColor=white)
+![Tailscale](https://img.shields.io/badge/Tailscale-team%20mode-242424?logo=tailscale&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-green)
+
+</div>
+
+---
+
+## ✨ At a glance
+
+| | |
+|---|---|
+| 🧠 **Task breakdown** | The Master analyses the requirement into tables, fields, operations and business rules, then writes a shared contract (API ids `E1…`, error texts `H1…`, UI ids `U1…`) that every agent follows. |
+| 🎯 **Measured agent selection** | Every local model is scored beforehand on **C**oding, **R**easoning and conte**X**t. Each subtask has its own skill weights; the Master picks the idle agent with the best match. |
+| 🧩 **Part-by-part build** | Small models write short, focused pieces far better than whole files, so the app grows one feature (one function) at a time — compiled, started and tested after every step. |
+| 🛡️ **Built-in quality** | A Code Review Agent checks each step for security holes and missing error handling and sends serious issues back to the author; an Integration Agent checks that the parts fit. |
+| 🤝 **Team mode** | Teammates' computers join over Tailscale with one click and pull work from the Master — no firewall, port or WSL setup. A dropped computer's task moves to another. |
+| 🔒 **100 % local** | All models run on your own hardware through Ollama; no cloud API keys. Output is a `.zip` or a fresh GitHub repository. |
+
+## 🔄 How it works
+
+```
+ Requirement (.md / sentence)
+        │
+        ▼
+ 👑 Master Agent ── analysis → plan + shared contract → agent selection (C/R/X scores)
+        │
+        ├─▶ 1 · Database   schema, relations, seed data
+        ├─▶ 2 · Backend    REST API, function by function
+        ├─▶ 3 · Frontend   cards, forms, dark mode, mobile      ┐  every step:
+        ├─▶ 3 · Testing    contract tests + business-rule tests ┘  🛡️ Review Agent
+        └─▶ 4 · Integration  do the parts fit together?
+        │
+        ▼
+ 📦 projects/<id>/  →  run.py · .zip · GitHub
+```
+
+Every message between the Master and the agents (`TASK_ASSIGN`, `TASK_ACK`, `TASK_RESULT`, `HEARTBEAT`) is shown live in the dashboard.
+
+## 🎬 Videos
+
+| | Video |
+|---|---|
+| **Intro** (16:9, 36 s, Turkish voice-over) | [Agent_Platform_Tanitim_16x9.mp4](docs/tanitim-video/Agent_Platform_Tanitim_16x9.mp4) |
+| **Short** (9:16, for Reels / Shorts) | [Agent_Platform_Reklam_9x16.mp4](docs/tanitim-video/Agent_Platform_Reklam_9x16.mp4) |
+| **Live demo:** Simple Library Management System, built from the instructor's sample document [`slms_spec.md`](tests/data/slms_spec.md) | [library_system_demo.mp4](https://github.com/TurgayBU/CM6453-Distributed-Agent-Project/releases/download/v1.1/library_system_demo.mp4) |
+| **Live demo:** Simple Movie Watchlist, a similar document in different wording [`movie_watchlist_spec.md`](tests/data/movie_watchlist_spec.md) | [movie_watchlist_demo.mp4](https://github.com/TurgayBU/CM6453-Distributed-Agent-Project/releases/download/v1.1/movie_watchlist_demo.mp4) |
+
+Both live demos were built from a requirement document uploaded in the dashboard: the plan was made on the university's RAIF DGX Spark (`qwen3:30b-a3b`) and the parts were written by the team's computers. The demo recordings are attached to the [v1.1 release](https://github.com/TurgayBU/CM6453-Distributed-Agent-Project/releases/tag/v1.1) of the team repository.
+
+## 🖼 Screenshots
+
+| Dashboard | Live build | Generated app |
+|---|---|---|
+| <img src="docs/katalog/img/dash_top.jpg" alt="Dashboard: health, join team, requirement input" width="280"> | <img src="docs/katalog/img/dark_build_crop.jpg" alt="Build progress, dark theme" width="280"> | <img src="docs/katalog/img/app_search.jpg" alt="Generated library app: search" width="280"> |
+| **Agent selection** | **Message stream** | **Mobile** |
+| <img src="docs/katalog/img/dash_tasks.jpg" alt="Subtasks with selected agents and scores" width="280"> | <img src="docs/katalog/img/dark_stream.jpg" alt="Live protocol message stream" width="280"> | <img src="docs/katalog/img/app_mobile.jpg" alt="Generated app on mobile" width="160"> |
+
+## 👥 Team and my role
+
+This was the term project of a team for **CM6453 Software Processes**; the team repository is [TurgayBU/CM6453-Distributed-Agent-Project](https://github.com/TurgayBU/CM6453-Distributed-Agent-Project) (see its [contributors](https://github.com/TurgayBU/CM6453-Distributed-Agent-Project/graphs/contributors)). This fork is my copy.
+
+My part:
+
+- **Master Agent core** (S1-05): requirement intake and the Master's task breakdown.
+- **Agent selection** (S2-04): the skill-weighted selection algorithm and its integration with the dispatcher, using measured model scores from the database.
+- **Master model and analysis hardening** (Sprint 3+): choosing the Master model and making the requirement analysis reliable on small models.
+- **Product catalogue and promo videos** in [`docs/katalog`](docs/katalog) and [`docs/tanitim-video`](docs/tanitim-video).
 
 ## 🗓 Sprint Status
 
@@ -44,11 +110,16 @@ CM6453-Distributed-Agent-Project/
 ├── requirements-service/  # Requirement form + dashboard REST API
 ├── web/                   # 🌐 Monitoring dashboard
 ├── model_eval/            # Local LLM skill measurement (S2-02)
-├── docs/                  # Architecture, sprint reports, setup guides
+├── docs/                  # Architecture, sprint reports, setup guides + GitHub Pages site
+│   ├── index.html         #   project landing page (GitHub Pages)
+│   ├── katalog/           #   product catalogue (HTML + PDF, Turkish)
+│   └── tanitim-video/     #   promo videos (16:9, 9:16) and their render sources
 └── tests/                 # pytest tests
 ```
 
 ## 🚀 Quick Start
+
+> Everything below is the technical guide. The UI and the catalogue are in Turkish; this guide translates each control on first mention.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate

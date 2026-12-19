@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Agent Platform — Ürün Kataloğu</title>
+<style>
+@page { size: 297mm 210mm; margin: 0; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { font-family: "Inter", "SF Pro Display", -apple-system, "Helvetica Neue", Arial, sans-serif; color: #0f1430; background: #fff; }
+:root {
+  --navy: #070a1a; --navy2: #0f1433; --ink: #0f1430; --muted: #5b6380;
+  --violet: #7c5cff; --blue: #3ba7ff; --cyan: #2de2e6; --pink: #ff5ca8;
+  --grad: linear-gradient(120deg, #7c5cff 0%, #3ba7ff 55%, #2de2e6 100%);
+  --db: #22a565; --be: #1fa2b8; --fe: #3b6cf6; --te: #e9852b; --in: #e2445c; --rv: #9b5cff;
+}
+.page { width: 297mm; height: 210mm; position: relative; overflow: hidden; page-break-after: always; break-after: page; padding: 16mm 18mm; }
+.page:last-child { page-break-after: auto; break-after: auto; }
+.dark { background: radial-gradient(1200px 700px at 85% -10%, rgba(124,92,255,.45), transparent 60%),
+                    radial-gradient(900px 600px at -10% 110%, rgba(45,226,230,.25), transparent 60%), var(--navy); color: #e9ecff; }
+.light { background: radial-gradient(900px 500px at 100% 0%, rgba(124,92,255,.10), transparent 60%), #f7f8fd; }
+.grid-bg::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px);
+  background-size: 9mm 9mm; mask-image: radial-gradient(circle at 70% 30%, #000 0%, transparent 75%); -webkit-mask-image: radial-gradient(circle at 70% 30%, #000 0%, transparent 75%); }
+
+.grad-text { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.eyebrow { font-size: 8.5pt; letter-spacing: .22em; text-transform: uppercase; font-weight: 700; color: var(--violet); }
+.dark .eyebrow { color: #a99bff; }
+h1 { font-size: 46pt; line-height: 1.02; font-weight: 800; letter-spacing: -.03em; }
+h2 { font-size: 27pt; line-height: 1.08; font-weight: 800; letter-spacing: -.025em; margin: 3mm 0 4mm; }
+h3 { font-size: 12.5pt; font-weight: 750; letter-spacing: -.01em; margin-bottom: 1.5mm; }
+p, li { font-size: 10.2pt; line-height: 1.5; }
+.lead { font-size: 12pt; line-height: 1.55; color: var(--muted); max-width: 120mm; }
+.dark .lead { color: #b8bfe6; }
+.muted { color: var(--muted); }
+.dark .muted { color: #9aa3d0; }
+.mono { font-family: "SF Mono", "JetBrains Mono", Menlo, monospace; }
+
+/* page number / footer */
+.foot { position: absolute; left: 18mm; right: 18mm; bottom: 8mm; display: flex; justify-content: space-between; font-size: 7.5pt; letter-spacing: .12em; text-transform: uppercase; color: #9aa0bd; }
+.dark .foot { color: #6f78a8; }
+.foot b { color: var(--violet); font-weight: 800; }
+
+/* browser frame */
+.shot { border-radius: 3.2mm; overflow: hidden; background: #fff; box-shadow: 0 2mm 6mm rgba(15,20,60,.10), 0 10mm 28mm rgba(15,20,60,.22); border: 1px solid rgba(15,20,60,.08); }
+.dark .shot { box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 14mm 40mm rgba(0,0,0,.55), 0 0 30mm rgba(124,92,255,.25); border-color: rgba(255,255,255,.06); }
+.shot .bar { height: 6.5mm; display: flex; align-items: center; gap: 1.4mm; padding: 0 3mm; background: #eef0f7; border-bottom: 1px solid #e1e4ef; }
+.shot.night .bar { background: #161a2b; border-bottom-color: #232842; }
+.shot .bar i { width: 2.2mm; height: 2.2mm; border-radius: 50%; display: block; }
+.shot .bar i:nth-child(1){ background:#ff5f57 } .shot .bar i:nth-child(2){ background:#febc2e } .shot .bar i:nth-child(3){ background:#28c840 }
+.shot .bar span { margin-left: 4mm; flex: 1; max-width: 70mm; height: 3.8mm; border-radius: 2mm; background: #fff; font-size: 6.5pt; color: #8b92ad; display: flex; align-items: center; padding-left: 2.5mm; }
+.shot.night .bar span { background: #0d1020; color: #6f78a8; }
+.shot img { display: block; width: 100%; }
+
+.phone { border-radius: 7mm; padding: 2.2mm; background: #0c0f1d; box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 14mm 36mm rgba(0,0,0,.5); }
+.phone img { display: block; width: 100%; border-radius: 5mm; }
+
+/* pills, cards */
+.pill { display: inline-flex; align-items: center; gap: 1.5mm; font-size: 8pt; font-weight: 650; padding: 1.2mm 3mm; border-radius: 10mm; background: rgba(124,92,255,.12); color: #5a3fe0; }
+.dark .pill { background: rgba(255,255,255,.08); color: #d6d9ff; border: 1px solid rgba(255,255,255,.12); }
+.card { background: #fff; border-radius: 3.5mm; padding: 5mm; border: 1px solid #e6e8f3; box-shadow: 0 1mm 4mm rgba(15,20,60,.05); }
+.dark .card { background: rgba(255,255,255,.045); border-color: rgba(255,255,255,.10); box-shadow: none; }
+.ico { width: 9mm; height: 9mm; border-radius: 2.6mm; display: grid; place-items: center; font-size: 13pt; margin-bottom: 3mm; color: #fff; background: var(--grad); }
+.num { font-size: 30pt; font-weight: 800; letter-spacing: -.03em; line-height: 1; }
+.check { list-style: none; }
+.check li { padding-left: 6mm; position: relative; margin-bottom: 2.2mm; }
+.check li::before { content: ""; position: absolute; left: 0; top: 1.4mm; width: 3.4mm; height: 3.4mm; border-radius: 50%; background: var(--grad); }
+.check li::after { content: ""; position: absolute; left: 1.15mm; top: 2.25mm; width: 1.1mm; height: .6mm; border-left: .45mm solid #fff; border-bottom: .45mm solid #fff; transform: rotate(-45deg); }
+
+/* callouts */
+.callout { position: absolute; background: #fff; border-radius: 3mm; padding: 3mm 4mm; box-shadow: 0 4mm 14mm rgba(15,20,60,.18); border: 1px solid #e6e8f3; width: 62mm; }
+.callout b { display: block; font-size: 9.5pt; margin-bottom: .8mm; }
+.callout span { font-size: 8.3pt; line-height: 1.4; color: var(--muted); }
+.callout .n { position: absolute; left: -3.5mm; top: -3.5mm; width: 7mm; height: 7mm; border-radius: 50%; background: var(--grad); color: #fff; font-weight: 800; font-size: 9pt; display: grid; place-items: center; box-shadow: 0 1mm 3mm rgba(124,92,255,.5); }
+
+/* agent chips */
+.agent { border-radius: 3mm; padding: 4mm; color: #fff; position: relative; }
+.agent small { display: block; opacity: .85; font-size: 7.8pt; letter-spacing: .1em; text-transform: uppercase; font-weight: 700; }
+.agent b { font-size: 12pt; display: block; margin: .8mm 0 1.2mm; }
+.agent p { font-size: 8.5pt; line-height: 1.4; opacity: .95; }
+
+table.spec { width: 100%; border-collapse: collapse; font-size: 9pt; }
+table.spec td { padding: 2.3mm 3mm; border-bottom: 1px solid #e6e8f3; vertical-align: top; }
+table.spec td:first-child { width: 42mm; font-weight: 700; color: var(--ink); }
+table.spec td:last-child { color: #3c4466; }
+
+code.k { font-family: "SF Mono", Menlo, monospace; font-size: 8.5pt; padding: .4mm 1.6mm; border-radius: 1.2mm; background: rgba(124,92,255,.12); color: #5a3fe0; }
+.dark code.k { background: rgba(255,255,255,.1); color: #d6d9ff; }
+.term { background: #0b0e1c; border-radius: 3mm; padding: 4.5mm 5mm; font-family: "SF Mono", Menlo, monospace; font-size: 9pt; line-height: 1.7; color: #cfd5ff; border: 1px solid rgba(255,255,255,.08); }
+.term .c { color: #6f78a8; } .term .g { color: #3ee08f; } .term .v { color: #b9a8ff; } .term .y { color: #ffd166; }
+</style>
+</head>
+<body>
+
+<!-- ============ 1. KAPAK ============ -->
+<section class="page dark grid-bg" style="padding:0">
+  <div style="position:absolute; left:18mm; top:17mm; display:flex; align-items:center; gap:3mm;">
+    <div style="width:10mm;height:10mm;border-radius:3mm;background:var(--grad);display:grid;place-items:center;font-weight:900;color:#fff;font-size:12pt;">◆</div>
+    <div style="font-weight:800;font-size:11pt;letter-spacing:.02em;">Agent Platform</div>
+    <span class="pill" style="margin-left:3mm">Ürün Kataloğu · 2026</span>
+  </div>
+  <div style="position:absolute; left:18mm; top:40mm; width:112mm;">
+    <div class="eyebrow">Dağıtık · Yerel · Yapay Zekâ</div>
+    <h1 style="margin-top:4mm; font-size:40pt">Gereksinimi yazın.<br><span class="grad-text">Yazılımı ajan ekibiniz</span><br>yazsın.</h1>
+    <p class="lead" style="margin-top:7mm">Bir Master Agent gereksiniminizi parçalara böler, her parçayı ağdaki en uygun yerel LLM ajanına gönderir. Ajanlar kodu yazar, inceler, test eder ve birleştirir; sonuç indirilebilir, çalışır bir proje.</p>
+    <div style="display:flex; gap:2mm; margin-top:7mm; flex-wrap:wrap">
+      <span class="pill">🔒 %100 yerel modeller</span><span class="pill">⚡ Tek komutla kurulum</span><span class="pill">🤝 Ekip bilgisayarlarına dağıtım</span>
+    </div>
+  </div>
+  <div style="position:absolute; right:-28mm; top:30mm; width:178mm; transform: perspective(900mm) rotateY(-14deg) rotateX(4deg); transform-origin: left center;">
+    <div class="shot"><div class="bar"><i></i><i></i><i></i><span>localhost:8000 — Agent Dashboard</span></div><img src="img/dash_tasks.jpg"></div>
+  </div>
+  <div style="position:absolute; right:12mm; bottom:13mm; width:104mm; transform: perspective(900mm) rotateY(-10deg);">
+    <div class="shot night"><div class="bar"><i></i><i></i><i></i><span>Yapım · canlı</span></div><img src="img/dark_build_crop.jpg"></div>
+  </div>
+  <div style="position:absolute; left:18mm; bottom:11mm; font-size:8.5pt; color:#8d96c8; letter-spacing:.04em;">
+    Hazırlayan <b style="color:#fff">Mahmut Muhammet Pakim</b>
+  </div>
+</section>
+
+<!-- ============ 2. NEDEN ============ -->
+<section class="page light">
+  <div style="display:grid; grid-template-columns: 1.05fr 1fr; gap: 14mm; height: 100%;">
+    <div>
+      <div class="eyebrow">01 · Neden Agent Platform?</div>
+      <h2>Tek bir yapay zekâ değil,<br><span class="grad-text">uzman bir yazılım ekibi.</span></h2>
+      <p class="lead">Tek bir büyük modele “bana uygulama yaz” demek dağınık, test edilmemiş ve tutarsız kod üretir. Agent Platform işi gerçek bir yazılım ekibi gibi böler: veritabanı, backend, arayüz ve test uzmanları paralel çalışır; bir kod inceleme ajanı ve bir entegrasyon ajanı kaliteyi garanti eder.</p>
+      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:4mm; margin-top:8mm;">
+        <div class="card"><div class="ico">🧠</div><h3>Akıllı görev bölme</h3><p class="muted">Gereksinim tablolara, alanlara, işlemlere ve iş kurallarına ayrıştırılır.</p></div>
+        <div class="card"><div class="ico">🎯</div><h3>Ölçülmüş yetenek</h3><p class="muted">Her görev, becerisi ölçülmüş en uygun modele gider.</p></div>
+        <div class="card"><div class="ico">🛡️</div><h3>Yerleşik kalite</h3><p class="muted">Her adım güvenlik ve hata yönetimi açısından incelenir.</p></div>
+        <div class="card"><div class="ico">📦</div><h3>Çalışır çıktı</h3><p class="muted">Tek tıkla .zip ya da doğrudan GitHub deposu.</p></div>
+      </div>
+    </div>
+    <div style="display:flex; flex-direction:column; justify-content:center; gap:5mm;">
+      <div class="card" style="background:var(--navy); color:#fff; border:none; padding:8mm; position:relative; overflow:hidden;">
+        <div style="position:absolute; right:-20mm; top:-20mm; width:70mm; height:70mm; border-radius:50%; background:radial-gradient(circle, rgba(124,92,255,.6), transparent 70%);"></div>
+        <div class="eyebrow" style="color:#a99bff">Rakamlarla</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:7mm 6mm; margin-top:5mm; position:relative;">
+          <div><div class="num grad-text">6</div><p style="color:#b8bfe6">uzman ajan rolü</p></div>
+          <div><div class="num grad-text">1</div><p style="color:#b8bfe6">komutla kurulum: <span class="mono">start.py</span></p></div>
+          <div><div class="num grad-text">712</div><p style="color:#b8bfe6">otomatik platform testi</p></div>
+          <div><div class="num grad-text">%100</div><p style="color:#b8bfe6">yerel çalışma, veri dışarı çıkmaz</p></div>
+          <div><div class="num grad-text">24</div><p style="color:#b8bfe6">test, örnek üretilen uygulamada</p></div>
+          <div><div class="num grad-text">4B–30B</div><p style="color:#b8bfe6">parametre aralığında yerel LLM desteği</p></div>
+        </div>
+      </div>
+      <p class="muted" style="font-size:8.5pt">Kaynak: proje test paketi ve “Simple Library Management System” örnek yapımı.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Agent Platform · Ürün Kataloğu</span><span><b>02</b></span></div>
+</section>
+
+<!-- ============ 3. NASIL ÇALIŞIR ============ -->
+<section class="page dark grid-bg">
+  <div class="eyebrow">02 · Nasıl çalışır</div>
+  <h2>Gereksinimden çalışan projeye,<br><span class="grad-text">beş adımda.</span></h2>
+  <div style="display:grid; grid-template-columns: 40mm 8mm 46mm 8mm 1fr 8mm 44mm; align-items:center; margin-top:10mm;">
+    <div class="card" style="text-align:center;padding:6mm 4mm">
+      <div style="font-size:22pt">📝</div><h3 style="margin-top:2mm">Gereksinim</h3><p class="muted" style="font-size:8.5pt">Kısa bir cümle ya da .md / .txt belge</p>
+    </div>
+    <div style="text-align:center; color:#7c5cff; font-size:16pt">➜</div>
+    <div class="card" style="text-align:center;padding:6mm 4mm; border-color: rgba(124,92,255,.6); box-shadow: 0 0 20mm rgba(124,92,255,.35);">
+      <div style="font-size:22pt">👑</div><h3 style="margin-top:2mm">Master Agent</h3><p class="muted" style="font-size:8.5pt">Analiz eder, plan + sözleşme yazar, ajan seçer</p>
+    </div>
+    <div style="text-align:center; color:#7c5cff; font-size:16pt">➜</div>
+    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:2.5mm;">
+      <div class="agent" style="background:linear-gradient(135deg,#1e9e5f,#33c27e)"><small>1 · Database</small><b>Şema</b><p>Tablolar, ilişkiler, örnek veriler</p></div>
+      <div class="agent" style="background:linear-gradient(135deg,#178ea3,#2fc0d4)"><small>2 · Backend</small><b>API</b><p>Fonksiyon fonksiyon REST servisi</p></div>
+      <div class="agent" style="background:linear-gradient(135deg,#3159e8,#5a8bff)"><small>3 · Frontend</small><b>Arayüz</b><p>Kartlar, formlar, koyu mod, mobil</p></div>
+      <div class="agent" style="background:linear-gradient(135deg,#d9731b,#f6a04d)"><small>3 · Testing</small><b>Testler</b><p>Sözleşmeden üretilen birim + entegrasyon</p></div>
+      <div class="agent" style="grid-column: span 2; background:linear-gradient(135deg,#7d47e8,#a679ff)"><small>Her adımda · Review Agent</small><b>Kod incelemesi</b><p>Güvenlik açıkları ve eksik hata yönetimi; ciddi sorunlar yazan ajana geri döner</p></div>
+    </div>
+    <div style="text-align:center; color:#7c5cff; font-size:16pt">➜</div>
+    <div style="display:flex; flex-direction:column; gap:3mm">
+      <div class="agent" style="background:linear-gradient(135deg,#cf2f4b,#f2607a)"><small>4 · Integration</small><b>Uyum kontrolü</b><p>Parçalar birbirine uyuyor mu?</p></div>
+      <div class="card" style="text-align:center;padding:5mm 3mm"><div style="font-size:20pt">🚀</div><h3 style="margin-top:1mm">Projeniz</h3><p class="muted" style="font-size:8.5pt">.zip · GitHub · <span class="mono">run.py</span></p></div>
+    </div>
+  </div>
+  <div style="display:grid; grid-template-columns: repeat(3,1fr); gap:5mm; margin-top:10mm;">
+    <div><h3>🔁 Bağımlılık sırası korunur</h3><p class="muted">Veritabanı → backend → arayüz + test → entegrasyon. Her ajan bir önceki adımın çıktısıyla çalışır.</p></div>
+    <div><h3>📡 Şeffaf protokol</h3><p class="muted"><code class="k">TASK_ASSIGN</code> <code class="k">TASK_ACK</code> <code class="k">TASK_RESULT</code> <code class="k">HEARTBEAT</code> mesajlarının hepsi canlı izlenir.</p></div>
+    <div><h3>♻️ Kendini onaran akış</h3><p class="muted">Ollama düşerse ya da zaman aşımı olursa görev otomatik yeniden denenir veya başka bilgisayara taşınır.</p></div>
+  </div>
+  <div class="foot"><span>Agent Platform · Ürün Kataloğu</span><span><b>03</b></span></div>
+</section>
+
+<!-- ============ 4. KONTROL PANELİ ============ -->
+<section class="page light">
+  <div style="display:flex; justify-content:space-between; align-items:flex-end;">
+    <div>
+      <div class="eyebrow">03 · Kontrol paneli</div>
+      <h2 style="margin-bottom:0">Her şey tek ekranda.<br><span class="grad-text">Terminale bakmaya gerek yok.</span></h2>
+    </div>
+    <p class="lead" style="max-width:92mm; font-size:10.5pt">Panel; sistem sağlığını, ekibe katılımı, gereksinim girişini ve canlı mesaj akışını tek sayfada toplar.</p>
+  </div>
+  <div style="position:relative; margin-top:8mm; margin-left:4mm; width:178mm;">
+    <div class="shot"><div class="bar"><i></i><i></i><i></i><span>localhost:8000</span></div><img src="img/dash_top.jpg"></div>
+    <div class="callout" style="right:-74mm; top:2mm"><div class="n">1</div><b>Canlı sağlık durumu</b><span>Panel, ajanlar (6/6 ayakta), Ollama modeli ve SQLite bağlantısı anlık rozetlerle.</span></div>
+    <div class="callout" style="right:-70mm; top:34mm"><div class="n">2</div><b>Ekibe katıl</b><span>Tailscale IP'niz ve cihaz adınız otomatik bulunur; modeli seçip “Aktif et”.</span></div>
+    <div class="callout" style="right:-70mm; top:62mm"><div class="n">3</div><b>Belge yükle veya yaz</b><span>Gereksinimi yazın ya da .md/.txt belgeyi sürükleyip bırakın.</span></div>
+    <div class="callout" style="right:-70mm; top:88mm"><div class="n">4</div><b>Mesaj akışı</b><span>Master ile ajanlar arasındaki her protokol mesajı canlı.</span></div>
+  </div>
+  <div class="foot"><span>Agent Platform · Ürün Kataloğu</span><span><b>04</b></span></div>
+</section>
+
+<!-- ============ 5. AKILLI DAĞITIM ============ -->
+<section class="page light">
+  <div style="display:grid; grid-template-columns: 92mm 1fr; gap: 12mm; height:100%;">
+    <div>
+      <div class="eyebrow">04 · Akıllı görev dağıtımı</div>
+      <h2>Doğru iş,<br><span class="grad-text">doğru modele.</span></h2>
+      <p class="lead" style="font-size:10.5pt">Her yerel model önceden ölçülür: <b>C</b>oding, <b>R</b>easoning ve conte<b>X</b>t becerileri puanlanır. Her alt görevin kendi beceri ağırlıkları vardır; Master, o anda boşta olan ve görevle en iyi örtüşen ajanı seçer.</p>
+      <ul class="check" style="margin-top:6mm">
+        <li><b>Skor bazlı seçim</b> — panelde her ajanın skoru ve C/R/X çubukları görünür.</li>
+        <li><b>Bağımlılık farkındalığı</b> — “Önce bitmeli: backend” gibi sıralar otomatik.</li>
+        <li><b>Aç / kapa</b> — kapalı bir ajana hiç görev gönderilmez.</li>
+        <li><b>Kuyruk</b> — boşta ajan yoksa görev bekler, hiçbir iş kaybolmaz.</li>
+      </ul>
+      <div class="card" style="margin-top:6mm; display:flex; gap:4mm; align-items:center">
+        <div style="font-size:18pt">📊</div><p class="muted" style="font-size:9pt">Dahili <span class="mono">model_eval</span> araçlarıyla modelleri kendi donanımınızda karşılaştırın.</p>
+      </div>
+    </div>
+    <div style="padding-top:4mm">
+      <div class="shot"><div class="bar"><i></i><i></i><i></i><span>Görev Ver · seçilen ajanlar ve skorları</span></div><img src="img/dash_tasks_table.jpg"></div>
+      <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:3mm; margin-top:6mm">
+        <div class="card" style="padding:4mm"><b style="font-size:16pt" class="grad-text">C</b><p class="muted" style="font-size:8.5pt">Coding — kod yazma becerisi</p></div>
+        <div class="card" style="padding:4mm"><b style="font-size:16pt" class="grad-text">R</b><p class="muted" style="font-size:8.5pt">Reasoning — akıl yürütme</p></div>
+        <div class="card" style="padding:4mm"><b style="font-size:16pt" class="grad-text">X</b><p class="muted" style="font-size:8.5pt">Context — uzun bağlamı kullanma</p></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>Agent Platform · Ürün Kataloğu</span><span><b>05</b></span></div>
+</section>
+
+<!-- ============ 6. CANLI YAPIM ============ -->
+<section class="page dark grid-bg">
+  <div style="display:flex; justify-content:space-between; align-items:flex-end;">
+    <div>
+      <div class="eyebrow">05 · Canlı yapım takibi</div>
+      <h2 style="margin-bottom:0">Yapımı izleyin,<br><span class="grad-text">adım adım.</span></h2>
+    </div>
+    <p class="lead" style="max-width:110mm; font-size:10.5pt">İlerleme çubuğu, her adımın ajanı, süresi, ürettiği dosyalar ve kod inceleme sonucu. Hata olursa türü ve ne yapılması gerektiği yazılır.</p>
+  </div>
+  <div style="display:grid; grid-template-columns: 1.55fr 1fr; gap: 9mm; margin-top: 8mm;">
+    <div><div class="shot night" style="background:#0f1220"><div class="bar"><i></i><i></i><i></i><span>Yapım · Tamamlandı</span></div><img src="img/dark_build_crop.jpg"></div></div>
+    <div style="display:flex; flex-direction:column; gap:4mm;">
+      <div class="card"><h3>✅ İnceleme: onaylandı</h3><p class="muted">Review Agent her adımda güvenlik ve hata yönetimini denetler; ciddi bulgularda kod, yazan ajana düzeltme için geri gönderilir.</p></div>
+      <div class="card"><h3>⏱ Süre ve adım sayacı</h3><p class="muted">Toplam süre, “5/5 adım tamam” ve adım başına ajan + süre bilgisi.</p></div>
+      <div class="card"><h3>🧭 Hata ipuçları</h3><p class="muted">Başarısız adımlar hatanın türünü ve çözüm önerisini gösterir; geçici hatalar otomatik tekrar denenir.</p></div>
+      <div class="card"><h3>🌙 Koyu & açık tema</h3><p class="muted">Tek tıkla tema değişimi, uzun izleme seansları için göz dostu.</p></div>
+    </div>
+  </div>
+  <div class="foot"><span>Agent Platform · Ürün Kataloğu</span><span><b>06</b></span></div>
+</section>
+
+<!-- ============ 7. PARÇA PARÇA ============ -->
+<section class="page light">
+  <div class="eyebrow">06 · Parça parça yapım teknolojisi</div>
+  <h2>Küçük modellerden<br><span class="grad-text">büyük sonuçlar.</span></h2>
+  <p class="lead" style="max-width:200mm">Küçük yerel modeller kısa ve odaklı bir parçayı, koca bir dosyadan çok daha iyi yazar. Bu yüzden platform uygulamayı özellik özellik büyütür ve her parçayı anında derler, çalıştırır, test eder.</p>
+  <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap: 4mm; margin-top: 8mm;">
+    <div class="card"><div class="ico">📜</div><h3>Ortak sözleşme</h3><p class="muted" style="font-size:9pt">Tek bir analizden <b>kodla</b> yazılan belgeler: API uçları <code class="k">E1…</code>, hata mesajları <code class="k">H1…</code>, ekran öğeleri <code class="k">U1…</code>. Belgeler her zaman birbiriyle tutarlı.</p></div>
+    <div class="card"><div class="ico">🧩</div><h3>Fonksiyon fonksiyon</h3><p class="muted" style="font-size:9pt">Sunucu iskeleti, yönlendirme, CORS ve işlem yönetimi koddan üretilir. Model yalnızca özelliğin fonksiyonunu yazar; öncekiler ona C başlık dosyası gibi imza olarak gösterilir.</p></div>
+    <div class="card"><div class="ico">🧪</div><h3>Sözleşmeden testler</h3><p class="muted" style="font-size:9pt">Listeleme, arama, ekleme, güncelleme, silme, alan kontrolleri, geçersiz JSON ve CORS testleri otomatik; model yalnızca iş kurallarının (409) testlerini yazar.</p></div>
+    <div class="card"><div class="ico">🧱</div><h3>Güvenli arayüz</h3><p class="muted" style="font-size:9pt">Model sadece küçük görüntüleme fonksiyonları yazar; <code class="k">innerHTML</code>, <code class="k">eval</code> ve API çağrısı yasak. Bozuk bir parça sayfayı çökertemez.</p></div>
+  </div>
+  <div style="display:grid; grid-template-columns: 1.2fr 1fr; gap: 6mm; margin-top: 6mm;">
+    <div class="term">
+      <span class="c"># Bir özellik başarısız olursa yalnızca o düzeltilir</span><br>
+      <span class="v">özellik</span> create_book   <span class="g">✓ derlendi · ✓ uç noktalar · ✓ 24/24 test</span><br>
+      <span class="v">özellik</span> search_books  <span class="g">✓ derlendi · ✓ uç noktalar · ✓ testler</span><br>
+      <span class="v">özellik</span> loan_rules    <span class="y">↻ düzeltme turu 1 → çalışan son sürüm korunur</span><br>
+      <span class="c"># Önceki özellikler her adımda hâlâ yerinde mi? Kontrol edilir.</span>
+    </div>
+    <div class="card" style="display:flex; flex-direction:column; justify-content:center">
+      <h3>İki yapım modu</h3>
+      <p class="muted"><b>Parça parça</b> (varsayılan): adım adım, doğrulanmış büyüme.<br><b>Tek seferde</b>: karşılaştırma için tüm dosya tek yanıtta.</p>
+      <p class="muted" style="margin-top:2mm">Planlama büyük bir modelde (ör. DGX üzerinde <span class="mono">qwen3:30b-a3b</span>), kodlama ekip bilgisayarlarında.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Agent Platform · Ürün Kataloğu</span><span><b>07</b></span></div>
+</section>
+
+<!-- ============ 8. EKİP MODU ============ -->
+<section class="page dark grid-bg">
+  <div style="display:grid; grid-template-columns: 1fr 1.1fr; gap: 12mm; height: 100%;">
+    <div>
+      <div class="eyebrow">07 · Ekip modu</div>
+      <h2>Ekibinizin bilgisayarları<br><span class="grad-text">tek bir süper bilgisayar.</span></h2>
+      <p class="lead" style="font-size:10.5pt">Bir kişi “Ekip” seçip Master olur; diğerleri kendi bilgisayarında <span class="mono">start.py</span> çalıştırıp “Ekibe katıl” der. Görevler o anda boşta olan, modeli en uygun bilgisayara gider.</p>
+      <ul class="check" style="margin-top:6mm">
+        <li><b>Sıfır ağ ayarı</b> — bağlantıyı ekip üyesinin bilgisayarı açar (“bana iş var mı?”); güvenlik duvarı, WSL veya port açmaya gerek yok.</li>
+        <li><b>Tailscale ile keşif</b> — ağdaki açık ekipler otomatik listelenir.</li>
+        <li><b>Hata toleransı</b> — bir bilgisayar düşerse görevi başka birine taşınır.</li>
+        <li><b>WSL dostu</b> — Windows'taki Ollama otomatik bulunur.</li>
+      </ul>
+    </div>
+    <div style="position:relative;">
+      <svg viewBox="0 0 400 330" style="width:100%; margin-top:6mm">
+        <defs>
+          <linearGradient id="g1" x1="0" x2="1"><stop offset="0" stop-color="#7c5cff"/><stop offset="1" stop-color="#2de2e6"/></linearGradient>
+          <filter id="glow"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        </defs>
+        <g stroke="url(#g1)" stroke-width="2" stroke-dasharray="5 5" opacity=".8">
+          <line x1="200" y1="165" x2="70" y2="55"/><line x1="200" y1="165" x2="330" y2="55"/>
+          <line x1="200" y1="165" x2="60" y2="270"/><line x1="200" y1="165" x2="340" y2="270"/><line x1="200" y1="165" x2="200" y2="300"/>
+        </g>
+        <circle cx="200" cy="165" r="62" fill="#141a3d" stroke="url(#g1)" stroke-width="3" filter="url(#glow)"/>
+        <text x="200" y="160" text-anchor="middle" fill="#fff" font-size="15" font-weight="800">MASTER</text>
+        <text x="200" y="181" text-anchor="middle" fill="#a99bff" font-size="8.5">plan · dağıtım · kuyruk</text>
+        <g font-size="10" text-anchor="middle" fill="#e9ecff" font-weight="700">
+          <rect x="22" y="30" width="96" height="44" rx="10" fill="#1e9e5f"/><text x="70" y="50">💻 Database</text><text x="70" y="64" font-weight="400" font-size="8.5">qwen2.5-coder:7b</text>
+          <rect x="282" y="30" width="96" height="44" rx="10" fill="#178ea3"/><text x="330" y="50">💻 Backend</text><text x="330" y="64" font-weight="400" font-size="8.5">qwen2.5-coder:7b</text>
+          <rect x="12" y="248" width="96" height="44" rx="10" fill="#3159e8"/><text x="60" y="268">💻 Frontend</text><text x="60" y="282" font-weight="400" font-size="8.5">Windows · WSL</text>
+          <rect x="292" y="248" width="96" height="44" rx="10" fill="#d9731b"/><text x="340" y="268">💻 Testing</text><text x="340" y="282" font-weight="400" font-size="8.5">macOS</text>
+          <rect x="152" y="282" width="96" height="44" rx="10" fill="#7d47e8"/><text x="200" y="302">🖥 DGX Spark</text><text x="200" y="316" font-weight="400" font-size="8.5">qwen3:30b-a3b plan</text>
+        </g>
+        <text x="200" y="20" text-anchor="middle" fill="#6f78a8" font-size="9" letter-spacing="3">TAILSCALE MESH</text>
+      </svg>
+      <div class="term" style="margin-top:2mm; font-size:8.5pt">
+        <span class="c"># Master</span><br><span class="g">$</span> python3 start.py --ekip<br>
+        <span class="c"># Her ekip üyesi</span><br><span class="g">$</span> python3 start.py  <span class="c">→ “Ekibe katıl” → Aktif et</span>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>Agent Platform · Ürün Kataloğu</span><span><b>08</b></span></div>
+</section>
+
+<!-- ============ 9. ÜRETİLEN UYGULAMA ============ -->
+<section class="page light" style="background: radial-gradient(900px 600px at 90% 90%, rgba(45,226,230,.16), transparent 60%), radial-gradient(800px 500px at 0% 0%, rgba(124,92,255,.12), transparent 60%), #f7f8fd;">
+  <div class="eyebrow">08 · Üretilen uygulama</div>
+  <h2>Platformun yazdığı uygulama,<br><span class="grad-text">ilk günden şık.</span></h2>
+  <p class="lead" style="max-width:150mm; font-size:10.5pt">Aşağıdaki “Simple Library Management System”, tek bir gereksinim belgesinden tamamen ajanlar tarafından üretildi: veritabanı, REST API, arayüz, 24 test ve çalıştırma betiği.</p>
+  <div style="position:relative; height: 118mm; margin-top:5mm;">
+    <div style="position:absolute; left:0; top:0; width:132mm;">
+      <div class="shot"><div class="bar"><i></i><i></i><i></i><span>Add Book</span></div><img src="img/app_add.jpg"></div>
+    </div>
+    <div style="position:absolute; left:84mm; top:26mm; width:132mm;">
+      <div class="shot"><div class="bar"><i></i><i></i><i></i><span>Search Books — “clean”</span></div><img src="img/app_search.jpg"></div>
+    </div>
+    <div style="position:absolute; right:4mm; top:-34mm; width:52mm; transform: rotate(4deg);">
+      <div class="phone"><img src="img/app_mobile.jpg" style="height:108mm; object-fit:cover; object-position:top"></div>
+    </div>
+  </div>
+  <div style="position:absolute; right:18mm; bottom:16mm; display:flex; gap:2mm;">
+    <span class="pill">📱 Mobil uyumlu</span><span class="pill">🌙 Koyu mod</span><span class="pill">🔎 Büyük/küçük harf duyarsız arama</span><span class="pill">✔️ Form doğrulama</span>
+  </div>
+  <div class="foot"><span>Agent Platform · Ürün Kataloğu</span><span><b>09</b></span></div>
+</section>
+
+<!-- ============ 10. GÖRÜNÜRLÜK ============ -->
+<section class="page dark grid-bg">
+  <div class="eyebrow">09 · Tam görünürlük</div>
+  <h2>Her görev, her mesaj<br><span class="grad-text">kayıt altında.</span></h2>
+  <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 9mm; margin-top: 6mm;">
+    <div>
+      <div class="shot night" style="height:98mm; background:#0f1220"><div class="bar"><i></i><i></i><i></i><span>Görev Yönetimi</span></div><img src="img/dark_tasks.jpg" style="height:calc(100% - 6.5mm); object-fit:cover; object-position:top"></div>
+      <p class="muted" style="margin-top:3mm; font-size:9pt"><b style="color:#fff">Görev Yönetimi</b> — Tümü / Bekleyen / Devam eden / Tamamlanan / Başarısız filtreleri, atanan ajan ve zaman damgası.</p>
+    </div>
+    <div>
+      <div class="shot night" style="height:98mm; background:#0f1220"><div class="bar"><i></i><i></i><i></i><span>Mesaj Akışı · canlı</span></div><img src="img/dark_stream.jpg" style="width:150%; margin-left:-48%"></div>
+      <p class="muted" style="margin-top:3mm; font-size:9pt"><b style="color:#fff">Mesaj Akışı</b> — görev atama, kabul, sonuç, kod incelemesi ve heartbeat mesajları saniye saniye.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Agent Platform · Ürün Kataloğu</span><span><b>10</b></span></div>
+</section>
+
+<!-- ============ 11. TESLİMAT + GÜVENLİK ============ -->
+<section class="page light">
+  <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 12mm;">
+    <div>
+      <div class="eyebrow">10 · Teslimat</div>
+      <h2>İndirin ya da<br><span class="grad-text">GitHub'a gönderin.</span></h2>
+      <p class="lead" style="font-size:10.5pt">Her yapım, eksiksiz bir proje klasörü olarak teslim edilir. <b>Projeyi indir (.zip)</b> ya da <b>GitHub ile giriş yap → GitHub'a gönder</b>.</p>
+      <div class="term" style="margin-top:6mm; font-size:8.8pt; line-height:1.75">
+        <span class="v">projects/&lt;id&gt;/</span><br>
+        ├── plan.md                 <span class="c"># yapım planı</span><br>
+        ├── docs/00-contract.md     <span class="c"># ortak sözleşme</span><br>
+        ├── database/schema.sql · seed.sql<br>
+        ├── backend/app.py          <span class="c"># REST API</span><br>
+        ├── frontend/index.html     <span class="c"># arayüz</span><br>
+        ├── testing/test_app.py     <span class="c"># otomatik testler</span><br>
+        ├── review/&lt;adım&gt;.md        <span class="c"># kod inceleme raporları</span><br>
+        ├── integration/report.md   <span class="c"># entegrasyon raporu</span><br>
+        └── <span class="g">run.py</span>                  <span class="c"># tek komutla çalıştır</span>
+      </div>
+    </div>
+    <div>
+      <div class="eyebrow">11 · Güvenlik & gizlilik</div>
+      <h2>Kodunuz ve verileriniz<br><span class="grad-text">sizde kalır.</span></h2>
+      <ul class="check" style="margin-top:4mm">
+        <li><b>Yerel LLM'ler</b> — tüm modeller Ollama ile kendi donanımınızda çalışır; bulut API anahtarı gerekmez.</li>
+        <li><b>GitHub cihaz akışı</b> — yalnızca <code class="k">public_repo</code> yetkisi; client secret kullanılmaz.</li>
+        <li><b>Token bellekte</b> — 8 saat sonra sona erer; “Beni hatırla” seçilirse yalnızca kullanıcının okuyabildiği dosyada saklanır.</li>
+        <li><b>Mevcut depolarınıza dokunmaz</b> — yalnızca panelin oluşturduğu yeni depolara yazar.</li>
+        <li><b>Yerel erişim</b> — GitHub uç noktaları sadece paneli çalıştıran bilgisayardan kullanılabilir.</li>
+        <li><b>Kod incelemesi</b> — üretilen her adım güvenlik açıkları için denetlenir.</li>
+      </ul>
+    </div>
+  </div>
+  <div style="display:grid; grid-template-columns: repeat(3,1fr); gap:5mm; margin-top:9mm;">
+    <div class="card" style="display:flex; gap:4mm; align-items:flex-start"><div class="ico" style="flex:none; margin:0">1</div><div><h3>GitHub ile giriş</h3><p class="muted" style="font-size:9pt">Panel bir kod gösterir; <span class="mono">github.com/login/device</span> adresine girilir. Şifre panelde hiç istenmez.</p></div></div>
+    <div class="card" style="display:flex; gap:4mm; align-items:flex-start"><div class="ico" style="flex:none; margin:0">2</div><div><h3>Yeni depo, tek commit</h3><p class="muted" style="font-size:9pt">Proje, hesabınızda yeni bir <span class="mono">cm6453-…</span> deposuna tek commit olarak gider.</p></div></div>
+    <div class="card" style="display:flex; gap:4mm; align-items:flex-start"><div class="ico" style="flex:none; margin:0">3</div><div><h3>Sürekli güncel</h3><p class="muted" style="font-size:9pt">Aynı yapımı tekrar göndermek aynı depoya yeni bir commit ekler; geçmiş korunur.</p></div></div>
+  </div>
+  <div class="foot"><span>Agent Platform · Ürün Kataloğu</span><span><b>11</b></span></div>
+</section>
+
+<!-- ============ 12. TEKNİK ÖZELLİKLER ============ -->
+<section class="page light">
+  <div style="display:grid; grid-template-columns: 1.25fr 1fr; gap: 12mm;">
+    <div>
+      <div class="eyebrow">12 · Teknik özellikler</div>
+      <h2 style="margin-bottom:5mm">Hafif, açık ve <span class="grad-text">taşınabilir.</span></h2>
+      <table class="spec">
+        <tr><td>Çekirdek</td><td>Python 3 · HTTP kontrol düzlemi · SQLite (görevler, yönlendirme, sonuçlar, ajan durumu)</td></tr>
+        <tr><td>Modeller</td><td>Ollama üzerinden yerel LLM'ler: Master için <span class="mono">qwen3.5:9b-q8_0</span>, ajanlar için <span class="mono">qwen2.5-coder:7b</span>; isteğe bağlı DGX'te <span class="mono">qwen3:30b-a3b</span></td></tr>
+        <tr><td>Ajan rolleri</td><td>Database · Backend · Frontend · Testing · Integration · Code Review</td></tr>
+        <tr><td>Ağ</td><td>Tek bilgisayar (yerel) veya Tailscale ile ekip modu; çekme (pull) tabanlı iş havuzu</td></tr>
+        <tr><td>Donanım</td><td>Ekip üyesi: 8 GB bellek (7B coder) · Master: 16 GB</td></tr>
+        <tr><td>Platformlar</td><td>macOS · Linux · Windows (WSL)</td></tr>
+        <tr><td>Kurulum</td><td><span class="mono">pip install -r requirements.txt && python3 start.py</span></td></tr>
+        <tr><td>Kalite</td><td>pytest ile 712 platform testi; Ollama gerektirmeyen Sahte LLM deneme modu</td></tr>
+        <tr><td>Lisans</td><td>MIT</td></tr>
+      </table>
+    </div>
+    <div>
+      <div class="eyebrow">Kimler için?</div>
+      <div style="display:flex; flex-direction:column; gap:3.5mm; margin-top:5mm;">
+        <div class="card"><h3>🏢 Veri gizliliğine önem veren şirketler</h3><p class="muted" style="font-size:9pt">Kaynak kod ve gereksinimler hiçbir zaman şirket ağının dışına çıkmaz.</p></div>
+        <div class="card"><h3>⚙️ İç araç geliştiren ekipler</h3><p class="muted" style="font-size:9pt">CRUD ağırlıklı yönetim panellerini dakikalar içinde ayağa kaldırın.</p></div>
+        <div class="card"><h3>🎓 Üniversiteler & laboratuvarlar</h3><p class="muted" style="font-size:9pt">Mevcut GPU sunucularını ve öğrenci bilgisayarlarını tek bir yapay zekâ ekibine dönüştürün.</p></div>
+        <div class="card"><h3>🚀 Prototip yapan girişimler</h3><p class="muted" style="font-size:9pt">Fikirden test edilmiş, çalışır bir MVP'ye; API faturası olmadan.</p></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>Agent Platform · Ürün Kataloğu</span><span><b>12</b></span></div>
+</section>
+
+<!-- ============ 13. ARKA KAPAK ============ -->
+<section class="page dark grid-bg" style="display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center;">
+  <div style="width:16mm;height:16mm;border-radius:4.5mm;background:var(--grad);display:grid;place-items:center;font-weight:900;color:#fff;font-size:20pt; box-shadow: 0 0 24mm rgba(124,92,255,.6);">◆</div>
+  <h1 style="margin-top:9mm; font-size:40pt">Yazılım ekibiniz<br><span class="grad-text">bir komut uzağınızda.</span></h1>
+  <div class="term" style="margin-top:10mm; font-size:13pt; padding:5mm 10mm;"><span class="g">$</span> python3 start.py</div>
+  <p class="lead" style="margin-top:8mm; max-width:170mm; text-align:center">Canlı demo ve kurulum desteği için iletişime geçin.<br>Kütüphane sistemi ve film izleme listesi demolarının videoları hazır.</p>
+  <div style="margin-top:12mm; font-size:10pt; color:#9aa3d0; letter-spacing:.04em">Hazırlayan</div>
+  <div style="font-size:16pt; font-weight:800; margin-top:1.5mm">Mahmut Muhammet Pakim</div>
+  <div style="font-size:9pt; color:#6f78a8; margin-top:1.5mm">Distributed Multi-Agent Software Platform · 2026</div>
+</section>
+
+</body>
+</html>
